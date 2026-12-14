@@ -1,0 +1,1273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Turgle</title>
+<meta name="claude:search" content="Turgle is a time-of-day guessing game in the spirit of Wordle. Read a short randomly generated story with subtle clues such as dawn, dusk, afternoon or what had already happened that day, then guess the time like 9:30PM in five tries. Tiles turn green or yellow for digits in the right or wrong place. Story length, guesses, hint difficulty, colors and fonts are all adjustable.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+:root { color-scheme: light; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+
+/* Layout: one calm column. Story card on top, guess board under it, keypad at the bottom. Settings live in a dialog. */
+:root {
+  --bg: #f3f4f8;
+  --surface: #ffffff;
+  --ink: #15171d;
+  --ink-2: #4a5163;
+  --ink-3: #6f778a;
+  --line: #dde0e8;
+  --track: #a6adbc;
+  --tile-empty: #ffffff;
+  --tile-border: #cdd2de;
+  --accent: #3f5ad6;
+  --on-accent: #ffffff;
+  --ok: #2c9a5f;
+  --ok-ink: #ffffff;
+  --near: #e3a81f;
+  --near-ink: #231900;
+  --miss: #737b8c;
+  --miss-ink: #ffffff;
+  --late: #c2410c;
+  --shadow: 0 1px 2px rgba(21, 23, 29, .06), 0 10px 30px rgba(21, 23, 29, .06);
+  --ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --head: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --story-font: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --story-size: 1.2rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1014; --surface: #171a21; --ink: #eceef4; --ink-2: #b5bccb; --ink-3: #8d96a9;
+    --line: #272c37; --track: #4a5164; --tile-empty: #171a21; --tile-border: #373e4d;
+    --ok: #35a86c; --near: #d2a02c; --miss: #3d4455; --late: #f08a4b; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1014; --surface: #171a21; --ink: #eceef4; --ink-2: #b5bccb; --ink-3: #8d96a9;
+  --line: #272c37; --track: #4a5164; --tile-empty: #171a21; --tile-border: #373e4d;
+  --ok: #35a86c; --near: #d2a02c; --miss: #3d4455; --late: #f08a4b; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  color-scheme: dark;
+}
+:root[data-cb="1"] { --ok: #e8710a; --ok-ink: #ffffff; --near: #3b82c4; --near-ink: #ffffff; }
+:root[data-font="sans"] { --story-font: var(--ui); }
+:root[data-size="s"] { --story-size: 1.04rem; }
+:root[data-size="l"] { --story-size: 1.4rem; }
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 16px;
+  line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 10px 48px;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shell { max-width: 560px; margin: 0 auto; }
+
+/* header */
+.top { display: flex; align-items: center; justify-content: space-between; padding-block: 8px 14px; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.logo { width: 30px; height: 30px; flex: none; }
+h1 { margin: 0; font: 700 1.6rem/1 var(--head); letter-spacing: -.03em; }
+.tools { display: flex; gap: 2px; }
+.icon-btn { width: 42px; height: 42px; display: grid; place-items: center; border: 0; background: none; border-radius: 12px; color: var(--ink-2); }
+.icon-btn:hover { background: var(--line); color: var(--ink); }
+.icon-btn svg { width: 22px; height: 22px; }
+
+/* story */
+.story { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 22px 22px 14px; box-shadow: var(--shadow); }
+.eyebrow { font: 500 .72rem/1 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
+.story-meta { display: flex; justify-content: space-between; gap: 12px; }
+.story h2 { margin: 14px 0 12px; font: 700 1.35rem/1.2 var(--head); letter-spacing: -.02em; text-wrap: balance; }
+.prose { font: 400 var(--story-size)/1.65 var(--story-font); color: var(--ink); }
+.prose p { margin: 0 0 .85em; max-width: 62ch; }
+.prose p:last-child { margin-bottom: 0; }
+.hint-on { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.story-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); min-height: 40px; }
+.story-foot .eyebrow { text-transform: none; letter-spacing: .02em; font-size: .78rem; }
+.link-btn { border: 0; background: none; padding: 8px 4px; color: var(--ink-2); font: 500 .88rem var(--ui); border-radius: 8px; }
+.link-btn:hover { color: var(--ink); text-decoration: underline; }
+
+/* board */
+.board { --tile: clamp(38px, 12vw, 54px); --gap: 5px; display: grid; gap: 6px; justify-content: center; margin: 24px 0 18px; }
+.row { display: flex; align-items: center; justify-content: center; gap: var(--gap); }
+.board.has-dir .row::before { content: ""; width: 26px; flex: none; }
+.tile {
+  width: var(--tile); height: calc(var(--tile) * 1.12); display: grid; place-items: center;
+  font: 600 calc(var(--tile) * .5)/1 var(--mono); border: 2px solid var(--tile-border); border-radius: 9px;
+  background: var(--tbg, var(--tile-empty)); border-color: var(--tbd, var(--tile-border)); color: var(--tink, var(--ink));
+  font-variant-numeric: tabular-nums;
+}
+.tile.filled { border-color: var(--ink-3); }
+.tile.mer { width: calc(var(--tile) * 1.45); font-size: calc(var(--tile) * .38); letter-spacing: .02em; }
+.tile[data-s="ok"] { --tbg: var(--ok); --tbd: var(--ok); --tink: var(--ok-ink); }
+.tile[data-s="near"] { --tbg: var(--near); --tbd: var(--near); --tink: var(--near-ink); }
+.tile[data-s="miss"] { --tbg: var(--miss); --tbd: var(--miss); --tink: var(--miss-ink); }
+.tile[data-s="blank"] { --tbg: transparent; --tbd: var(--line); border-style: dashed; }
+.colon { width: calc(var(--tile) * .28); text-align: center; font: 600 calc(var(--tile) * .5)/1 var(--mono); color: var(--ink-3); }
+.dir { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--line); color: var(--ink-2); }
+.dir svg { width: 14px; height: 14px; }
+.dir.none { visibility: hidden; }
+.tile.pop { animation: pop .12s ease-out; }
+.row.reveal .tile[data-s] { animation: flip .5s ease both; animation-delay: calc(var(--i) * .16s); }
+.row.reveal .dir { animation: fade .3s ease 1.05s both; }
+.row.shake { animation: shake .4s ease; }
+@keyframes pop { 50% { transform: scale(1.1); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+@keyframes flip {
+  0% { transform: rotateX(0); background: var(--tile-empty); border-color: var(--ink-3); color: var(--ink); }
+  49.9% { transform: rotateX(90deg); background: var(--tile-empty); border-color: var(--ink-3); color: var(--ink); }
+  50% { transform: rotateX(90deg); background: var(--tbg); border-color: var(--tbd); color: var(--tink); }
+  100% { transform: rotateX(0); background: var(--tbg); border-color: var(--tbd); color: var(--tink); }
+}
+
+/* keypad */
+.keypad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; max-width: 460px; margin: 0 auto; }
+.key {
+  height: 54px; border: 0; border-radius: 10px; background: var(--kbg, var(--line)); color: var(--kink, var(--ink));
+  font: 600 1.1rem var(--mono); display: grid; place-items: center; touch-action: manipulation; user-select: none;
+}
+.key:active { transform: translateY(1px); }
+.key svg { width: 22px; height: 22px; }
+.key.small { font-size: .95rem; }
+.key.enter { --kbg: var(--accent); --kink: var(--on-accent); }
+.key[data-s="ok"] { --kbg: var(--ok); --kink: var(--ok-ink); }
+.key[data-s="near"] { --kbg: var(--near); --kink: var(--near-ink); }
+.key[data-s="miss"] { --kbg: var(--miss); --kink: var(--miss-ink); opacity: .75; }
+
+/* result */
+.result { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 22px; box-shadow: var(--shadow); max-width: 460px; margin: 0 auto; animation: fade .4s ease both; }
+.result h3 { margin: 6px 0 4px; font: 700 1.5rem/1.15 var(--head); letter-spacing: -.02em; }
+.answer { font: 600 2.1rem/1.1 var(--mono); letter-spacing: -.02em; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+.result p { margin: 0; color: var(--ink-2); }
+.result h4 { margin: 20px 0 8px; font: 500 .72rem/1 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
+.why { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.why li { padding-left: 12px; border-left: 2px solid var(--accent); }
+.why q { display: block; font: 400 1rem/1.45 var(--story-font); quotes: none; }
+.why span { display: block; font-size: .85rem; color: var(--ink-3); margin-top: 2px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 11px; padding: 11px 16px; font-weight: 600; font-size: .95rem; }
+.btn:hover { border-color: var(--ink-3); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.share-box { width: 100%; margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--bg); color: var(--ink); font: 500 .9rem/1.3 var(--mono); resize: none; }
+
+/* toast */
+#toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 14px); transform: translate(-50%, -12px); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-weight: 500; font-size: .92rem; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 50; max-width: calc(100vw - 32px); text-align: center; box-shadow: var(--shadow); }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* dialogs */
+dialog { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink); padding: 0; width: min(520px, calc(100vw - 24px)); max-height: min(88dvh, 760px); box-shadow: 0 24px 80px rgba(0, 0, 0, .35); }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: rgba(10, 12, 18, .55); }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 10px 22px; border-bottom: 1px solid var(--line); flex: none; }
+.dlg-head h2 { margin: 0; font: 700 1.25rem/1.2 var(--head); letter-spacing: -.02em; }
+.dlg-body { padding: 16px 22px 24px; overflow-y: auto; min-height: 0; }
+.dlg-body p { margin: 0 0 12px; color: var(--ink-2); }
+.dlg-body ul { margin: 0 0 14px; padding-left: 20px; color: var(--ink-2); display: grid; gap: 8px; }
+.dlg-body strong { color: var(--ink); }
+.demo { display: flex; align-items: center; gap: 4px; margin: 10px 0 8px; --tile: 40px; }
+.demo .tile { border-radius: 7px; }
+
+/* settings */
+.field { display: grid; gap: 8px; padding-block: 14px; border-bottom: 1px solid var(--line); }
+.field:last-of-type { border-bottom: 0; }
+.field-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.field label.lbl, .field legend.lbl { font-weight: 600; font-size: .95rem; padding: 0; }
+.field .val { font: 500 .88rem var(--mono); color: var(--ink-2); }
+.field small { color: var(--ink-3); font-size: .82rem; line-height: 1.35; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.seg { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); }
+.seg label { flex: 1; position: relative; min-width: 0; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg span { display: block; text-align: center; padding: 8px 6px; border-radius: 8px; font-size: .86rem; font-weight: 500; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg input:checked + span { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); font-weight: 600; }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type="range"] { width: 100%; accent-color: var(--accent); height: 28px; margin: 0; }
+select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.switch { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 28px; border-radius: 99px; background: var(--track); position: relative; cursor: pointer; transition: background .2s; margin: 0; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { transform: translateX(18px); }
+.swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+.swatches label { position: relative; width: 34px; height: 34px; }
+.swatches input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.swatches span { position: absolute; inset: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }
+.swatches input:checked + span { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--c); }
+.swatches input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 4px; }
+
+/* stats */
+.nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; margin-bottom: 18px; }
+.nums b { display: block; font: 700 1.7rem/1.1 var(--head); color: var(--ink); }
+.nums span { font-size: .74rem; color: var(--ink-3); line-height: 1.2; display: block; }
+.dist { display: grid; gap: 6px; }
+.dist-row { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: center; font: 500 .85rem var(--mono); }
+.dist-bar { background: var(--miss); color: var(--miss-ink); min-width: 26px; padding: 2px 8px; text-align: right; border-radius: 5px; width: var(--w); }
+.dist-bar.hi { background: var(--ok); color: var(--ok-ink); }
+
+.nums.three { grid-template-columns: repeat(3, 1fr); }
+.nums.three b { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.clockbar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 22px 4px -10px; }
+#timer { font: 600 2.4rem/1 var(--mono); letter-spacing: -.04em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.clockbar .best { font: 500 .8rem var(--mono); color: var(--ink-3); text-align: right; }
+.clockbar[data-s="idle"] #timer { color: var(--ink-3); }
+.clockbar[data-s="slow"] #timer { color: var(--late); }
+.clockbar[data-s="won"] #timer { color: var(--ok); }
+.clockbar[data-s="lost"] #timer { color: var(--ink-3); }
+.splits { display: flex; flex-wrap: wrap; gap: 6px 16px; font: 500 .9rem var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.splits b { color: var(--ink-3); font-weight: 500; margin-right: 4px; }
+.times { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.times li { display: grid; grid-template-columns: 4.2rem 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.times .t { font: 600 1.05rem var(--mono); font-variant-numeric: tabular-nums; }
+.times .best .t { color: var(--ok); }
+.times .best .t::after { content: " best"; font: 500 .66rem var(--ui); letter-spacing: .04em; text-transform: uppercase; display: block; color: var(--ink-3); }
+.times .d { min-width: 0; font-size: .92rem; color: var(--ink); }
+.times .d b { font-family: var(--mono); font-weight: 600; }
+.times .d small { display: block; color: var(--ink-3); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.times .when { font-size: .8rem; color: var(--ink-3); }
+@media (max-width: 380px) { h1 { font-size: 1.4rem; } .story { padding: 18px 16px 12px; } .key { height: 50px; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 30 30" aria-hidden="true">
+        <rect width="30" height="30" rx="9" fill="var(--accent)"/>
+        <circle cx="15" cy="15" r="9" fill="none" stroke="#fff" stroke-width="2"/>
+        <line id="hand-h" x1="15" y1="15" x2="15" y2="10.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+        <line id="hand-m" x1="15" y1="15" x2="15" y2="8.6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <h1>Turgle</h1>
+    </div>
+    <div class="tools">
+      <button class="icon-btn" id="btn-help" aria-label="How to play"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.1-2.5 3.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg></button>
+      <button class="icon-btn" id="btn-stats" aria-label="Statistics"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V11M12 20V4M19 20v-6"/></svg></button>
+      <button class="icon-btn" id="btn-settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+    </div>
+  </header>
+
+  <main>
+    <article class="story" aria-labelledby="story-q">
+      <div class="story-meta"><span class="eyebrow" id="story-title"></span><span class="eyebrow" id="story-count"></span></div>
+      <h2 id="story-q">What time is it in this story?</h2>
+      <div class="prose" id="story-text"></div>
+      <div class="story-foot"><span class="eyebrow" id="guess-meta"></span><button class="link-btn" id="btn-new">New story</button></div>
+    </article>
+    <div class="clockbar" id="clockbar" data-s="idle"><span id="timer" aria-label="Elapsed time">0:00.00</span><span class="best" id="best"></span></div>
+    <section class="board" id="board" aria-label="Your guesses"></section>
+    <section class="keypad" id="keypad" aria-label="Time keypad"></section>
+    <section class="result" id="result" hidden></section>
+  </main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="dlg-help" aria-labelledby="h-help">
+  <div class="dlg-head"><h2 id="h-help">How to play</h2><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="dlg-body">
+    <p>Every story takes place at one exact time of day. Read it, then guess the time, like <strong>9:30PM</strong> or <strong>7:20AM</strong>.</p>
+    <ul>
+      <li>The clues are quiet. Look for AM or PM, dawn, dusk, the afternoon, or things that had already happened earlier that day.</li>
+      <li>Only real times are accepted: hours 1 to 12, minutes 00 to 59.</li>
+      <li>Each guess shows how close the digits are. You have five guesses unless you change that in settings.</li>
+      <li>Most stories mention a clock reading, with no AM or PM. Use it with the other clues. You can turn it off in settings.</li>
+      <li>The timer runs to the hundredth of a second. It starts when you type your first guess, turns orange once you pass your best time, and stops when the story ends. Press Enter after a story for the next one. Solve times are saved in Statistics.</li>
+    </ul>
+    <p><strong>Green</strong> means the digit is right and in the right spot. <strong>Yellow</strong> means the digit is in the time, but somewhere else. <strong>Grey</strong> means it is not in the time. The AM/PM tile is green when you have it right.</p>
+    <p>Example: the answer is 4:35PM and you guess 5:30PM.</p>
+    <div class="demo" id="demo"></div>
+    <p>The 5 is in the time but not first. The 3 is exactly right. The 0 is not in the time. PM is right.</p>
+    <p>Typing 1:05? Press the colon key after the 1 so Turgle knows it is the hour. Hours that start with 2 to 9 move on by themselves.</p>
+    <div class="actions"><button class="btn primary" data-close>Start guessing</button></div>
+  </div>
+</dialog>
+
+<dialog id="dlg-stats" aria-labelledby="h-stats">
+  <div class="dlg-head"><h2 id="h-stats">Statistics</h2><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="dlg-body" id="stats-body"></div>
+</dialog>
+
+<dialog id="dlg-settings" aria-labelledby="h-settings">
+  <div class="dlg-head"><h2 id="h-settings">Settings</h2><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="dlg-body">
+    <div class="field">
+      <div class="field-top"><label class="lbl" for="s-length">Story length</label><span class="val" id="o-length"></span></div>
+      <input type="range" id="s-length" data-s="length" data-t="num" min="4" max="12" step="1">
+      <small>Sentences per story. Longer stories hide the same clues among more detail.</small>
+    </div>
+    <div class="field">
+      <div class="field-top"><label class="lbl" for="s-guesses">Number of guesses</label><span class="val" id="o-guesses"></span></div>
+      <input type="range" id="s-guesses" data-s="guesses" data-t="num" min="3" max="8" step="1">
+    </div>
+    <fieldset class="field">
+      <legend class="lbl">Hint strength</legend>
+      <div class="seg">
+        <label><input type="radio" name="subtlety" data-s="subtlety" value="subtle"><span>Subtle</span></label>
+        <label><input type="radio" name="subtlety" data-s="subtlety" value="balanced"><span>Balanced</span></label>
+        <label><input type="radio" name="subtlety" data-s="subtlety" value="clear"><span>Clear</span></label>
+      </div>
+      <small>Subtle stories use fewer clues and lean on vague ones.</small>
+    </fieldset>
+    <fieldset class="field">
+      <legend class="lbl">Clock in the story</legend>
+      <div class="seg">
+        <label><input type="radio" name="clock" data-s="clock" value="off"><span>Off</span></label>
+        <label><input type="radio" name="clock" data-s="clock" value="approx"><span>Approximate</span></label>
+        <label><input type="radio" name="clock" data-s="clock" value="exact"><span>Exact</span></label>
+      </div>
+      <small>Every story mentions a clock reading with no AM or PM. Approximate rounds to the nearest quarter hour.</small>
+    </fieldset>
+    <div class="field">
+      <div class="switch-row"><label class="lbl" for="s-timer">Timer<br><small>Starts when you type your first guess and stops when the story ends.</small></label><input type="checkbox" class="switch" id="s-timer" data-s="timer" data-t="bool"></div>
+    </div>
+    <div class="field">
+      <label class="lbl" for="s-step">Time precision</label>
+      <select id="s-step" data-s="step" data-t="num">
+        <option value="1">Any minute</option>
+        <option value="5">Every 5 minutes</option>
+        <option value="15">Quarter hours</option>
+        <option value="30">Half hours</option>
+        <option value="60">On the hour</option>
+      </select>
+    </div>
+    <fieldset class="field">
+      <legend class="lbl">Story source</legend>
+      <div class="seg">
+        <label><input type="radio" name="source" data-s="source" value="random"><span>Random</span></label>
+        <label><input type="radio" name="source" data-s="source" value="daily"><span>Daily story</span></label>
+      </div>
+      <small>Daily gives everyone the same story for the day, for your current settings.</small>
+    </fieldset>
+    <div class="field">
+      <div class="switch-row"><label class="lbl" for="s-arrow">Earlier or later arrow<br><small>Shows which way the answer lies after each guess.</small></label><input type="checkbox" class="switch" id="s-arrow" data-s="arrow" data-t="bool"></div>
+    </div>
+    <fieldset class="field">
+      <legend class="lbl">Theme</legend>
+      <div class="seg">
+        <label><input type="radio" name="theme" data-s="theme" value="system"><span>System</span></label>
+        <label><input type="radio" name="theme" data-s="theme" value="light"><span>Light</span></label>
+        <label><input type="radio" name="theme" data-s="theme" value="dark"><span>Dark</span></label>
+      </div>
+    </fieldset>
+    <fieldset class="field">
+      <legend class="lbl">Accent color</legend>
+      <div class="swatches" id="swatches"></div>
+    </fieldset>
+    <div class="field">
+      <div class="switch-row"><label class="lbl" for="s-cb">Color blind tiles<br><small>Orange and blue instead of green and yellow.</small></label><input type="checkbox" class="switch" id="s-cb" data-s="cb" data-t="bool"></div>
+    </div>
+    <fieldset class="field">
+      <legend class="lbl">Story typeface</legend>
+      <div class="seg">
+        <label><input type="radio" name="font" data-s="font" value="serif"><span>Serif</span></label>
+        <label><input type="radio" name="font" data-s="font" value="sans"><span>Sans</span></label>
+      </div>
+    </fieldset>
+    <fieldset class="field">
+      <legend class="lbl">Text size</legend>
+      <div class="seg">
+        <label><input type="radio" name="size" data-s="size" value="s"><span>Small</span></label>
+        <label><input type="radio" name="size" data-s="size" value="m"><span>Medium</span></label>
+        <label><input type="radio" name="size" data-s="size" value="l"><span>Large</span></label>
+      </div>
+    </fieldset>
+    <div class="actions"><button class="btn" id="btn-reset-stats">Reset statistics</button><button class="btn" id="btn-reset-settings">Restore defaults</button></div>
+  </div>
+</dialog>
+
+<script>
+/*TEST-START*/
+const pad = n => String(n).padStart(2, '0');
+function hashStr(s) { let h = 1779033703 ^ s.length; for (let i = 0; i < s.length; i++) { h = Math.imul(h ^ s.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; } h = Math.imul(h ^ h >>> 16, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); return (h ^ h >>> 16) >>> 0; }
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const pick = (rng, a) => a[Math.floor(rng() * a.length)];
+function shuffle(rng, a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const hm = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+const inRange = (t, f, to) => f <= to ? (t >= f && t <= to) : (t >= f || t <= to);
+
+/* Clues. [from, to, strength, sentence, what it tells you]. Ranges that cross midnight have from > to.
+   1 = vague (AM or PM), 2 = part of the day (dawn, dusk, afternoon), 3 = something that had already happened. */
+const HINTS = [
+  ['00:00', '10:30', 1, 'The day was still young.', 'Early in the day, so the time is AM.'],
+  ['00:00', '05:30', 1, 'Hardly anyone was awake to notice the hour.', 'Very early, before most people are up: AM.'],
+  ['00:30', '04:30', 1, 'Only the sleepless were awake at this hour.', 'Deep in the night after midnight: AM.'],
+  ['00:00', '03:00', 1, 'Yesterday had only just ended.', 'Just after midnight: AM.'],
+  ['05:00', '09:00', 1, "The day's first errands were only getting started.", 'Early morning: AM.'],
+  ['10:30', '11:59', 1, 'The morning was nearly used up.', 'Late morning, just before noon: AM.'],
+  ['11:00', '12:45', 1, 'Noon was close at hand.', 'Close to midday, on one side of noon or the other.'],
+  ['12:15', '17:00', 1, 'Noon had come and gone.', 'Past midday: PM.'],
+  ['14:00', '23:59', 1, 'Most of the day lay behind {n} now.', 'The day was mostly over: PM.'],
+  ['15:00', '23:59', 1, 'It had already been a long day.', 'Well into the day: PM.'],
+  ['17:00', '22:00', 1, 'The working day had ended for most people.', 'After usual work hours: PM.'],
+  ['20:00', '23:59', 1, 'There was not much of the day left to speak of.', 'Late in the day: PM.'],
+
+  ['05:00', '07:15', 2, 'A thin gray light was beginning to separate the rooftops from the sky.', 'Dawn, around sunrise: AM.'],
+  ['05:15', '07:30', 2, 'The first birds were testing their voices outside.', 'The dawn chorus: early morning, AM.'],
+  ['07:30', '11:30', 2, 'The morning sun had warmed the windowsill.', 'Mid-morning: AM.'],
+  ['11:30', '13:30', 2, 'The sun stood nearly overhead, and shadows pooled right beneath things.', 'Midday, with the sun at its highest.'],
+  ['11:45', '13:30', 2, 'Somewhere close by, someone was unwrapping a sandwich.', 'Around lunchtime, near noon.'],
+  ['13:30', '16:30', 2, 'The afternoon had settled in, warm and a little drowsy.', 'Afternoon: PM.'],
+  ['14:00', '16:45', 2, 'Shadows had begun to lean long toward the east.', 'Afternoon, with the sun in the west: PM.'],
+  ['15:00', '16:30', 2, 'School had let out, and young voices filled the street.', 'After school lets out: mid-to-late afternoon, PM.'],
+  ['16:45', '20:30', 2, 'The light had turned amber and soft, the way it does before sunset.', 'Dusk is approaching: PM.'],
+  ['17:00', '20:30', 2, 'Streetlights were blinking on, one after another.', 'Dusk, as the lights come on: PM.'],
+  ['18:00', '21:30', 2, 'The sky had slid from orange to a deep blue.', 'Dusk fading into night: PM.'],
+  ['21:00', '04:00', 2, 'Full dark had settled in, and the stars were out.', 'Night: late PM or the small hours of AM.'],
+  ['22:30', '03:00', 2, 'The town was quiet in the way it only gets late at night.', 'Late at night, around or after midnight.'],
+  ['04:00', '05:30', 2, 'It was dark, but the dark had begun to thin.', 'Just before dawn: AM.'],
+
+  ['06:00', '09:30', 3, 'The newspaper had already landed on the porch.', 'The paper has been delivered: early morning, AM.'],
+  ['07:30', '10:30', 3, 'The first coffee of the day had been drunk and forgotten.', 'The morning is well underway: AM.'],
+  ['08:30', '10:00', 3, 'The morning rush was easing off.', 'After the morning commute: AM.'],
+  ['09:30', '11:59', 3, 'Breakfast was far enough back that its dishes had dried on the rack.', 'Mid-to-late morning: AM.'],
+  ['10:30', '11:59', 3, "It was not yet lunchtime, though {n}'s stomach had begun to suspect it.", 'Late morning, before lunch: AM.'],
+  ['12:00', '16:30', 3, 'The mail truck had already come and gone.', 'After the daily mail run: PM.'],
+  ['12:45', '15:30', 3, 'Lunch was over, and the plates had been rinsed.', 'After lunch: PM.'],
+  ['15:30', '18:30', 3, 'The afternoon coffee had gone cold in its cup.', 'Late afternoon: PM.'],
+  ['17:45', '19:45', 3, 'The evening rush was thinning out.', 'After the evening commute: PM.'],
+  ['19:00', '22:00', 3, 'Dinner plates were stacked by the sink.', 'After dinner: evening, PM.'],
+  ['22:00', '23:45', 3, 'The evening news had long since signed off.', 'Late evening: PM.'],
+  ['23:30', '03:00', 3, 'The last bus of the night had already gone by.', 'After the last bus: around or after midnight.'],
+  ['00:30', '04:30', 3, 'Midnight had come and gone.', 'After midnight: AM.'],
+  ['04:30', '06:30', 3, 'The night-shift workers were just heading home.', 'Around dawn, as night shifts end: AM.'],
+
+  ['05:30', '07:30', 2, 'The eastern sky was turning pink along its lower edge.', 'Sunrise colors in the east: early morning, AM.'],
+  ['06:00', '08:30', 2, 'A thin mist lay low over everything, and dew clung to every blade of grass.', 'Morning mist and dew: early morning, AM.'],
+  ['08:00', '10:30', 2, 'Sunlight came in sharply from the east, bright but not yet hot.', 'Low morning sun from the east: AM.'],
+  ['13:00', '15:00', 2, 'It was the hottest, stillest stretch of the day, when even the shade felt warm.', 'The heat of the early afternoon: PM.'],
+  ['14:30', '17:00', 2, 'The sun had begun its slow slide toward the west.', 'The sun sinking westward: afternoon, PM.'],
+  ['16:30', '18:30', 2, 'Long shadows reached across the ground like fingers.', 'Long shadows: late afternoon or early evening, PM.'],
+  ['18:30', '20:30', 2, 'The last of the sunset still glowed along the horizon.', 'Sunset glow: dusk, PM.'],
+  ['20:00', '23:00', 2, 'Lamps glowed warm in the windows up and down the street.', 'Lamps lit in the evening: PM.'],
+  ['21:00', '03:00', 2, 'The moon hung well above the rooftops.', 'The moon is up: night, PM or AM.'],
+  ['00:00', '04:00', 2, 'The streets were empty, and the traffic lights blinked for no one.', 'Empty streets in the middle of the night: AM.'],
+  ['02:00', '05:00', 2, 'It was the deepest, quietest part of the night.', 'The deepest part of the night: AM.'],
+
+  ['06:30', '08:30', 3, 'Commuters hurried past with paper cups and set jaws.', 'The morning commute: AM.'],
+  ['07:00', '09:30', 3, 'Cereal bowls had been rinsed and school bags zipped.', 'Getting ready for school or work: morning, AM.'],
+  ['08:30', '10:30', 3, 'The shops along the road had only just turned their signs to open.', 'Shops just opening: morning, AM.'],
+  ['12:00', '14:00', 3, 'A faint smell of somebody else\'s lunch drifted through the air.', 'Lunchtime smells: around midday.'],
+  ['16:00', '18:00', 3, 'The offices were emptying out, and people were reaching for their coats.', 'Offices letting out: late afternoon, PM.'],
+  ['17:30', '19:30', 3, 'Somewhere nearby a pan sizzled as someone started dinner.', 'Dinner being cooked: early evening, PM.'],
+  ['19:30', '21:30', 3, 'A bedtime story was being read aloud in a room nearby.', 'Children\'s bedtime: evening, PM.'],
+  ['03:30', '05:30', 3, 'The first delivery trucks rumbled through the empty streets.', 'Early deliveries: before dawn, AM.'],
+  ['04:30', '06:00', 3, 'A baker somewhere was already sliding the first trays from the oven.', 'Bakers start before sunrise: AM.'],
+
+  ['01:00', '04:00', 1, 'It was far too late to be up and far too early to call it morning.', 'The small hours: AM.'],
+  ['13:00', '17:00', 1, 'The afternoon seemed in no hurry to go anywhere.', 'Afternoon: PM.'],
+  ['17:30', '21:00', 1, 'The evening still stretched out ahead.', 'Evening: PM.']
+].map(([f, t, l, x, w]) => ({ from: hm(f), to: hm(t), lvl: l, text: x, why: w }));
+
+const NAMES = ['Mara', 'Eli', 'Odessa', 'Tomás', 'Wren', 'Ines', 'Kofi', 'Lucía', 'Anselm', 'Pia', 'Dmitri', 'June'];
+const SCENES = [
+  { title: 'The Lighthouse Keeper',
+    intro: '{n} kept an old lighthouse on a stretch of coast that visitors rarely bothered to find.',
+    mid: ['The brass railings needed polishing again.', 'A cargo ship crawled along the far edge of the water, too distant to hear.', '{n} climbed the spiral stairs out of habit, counting all one hundred and twelve.', 'A transistor radio on the shelf murmured something about wind and tides.', 'A crossword lay half finished on the table, one corner curled with damp.', '{n} wiped the glass with a rag that had seen better decades.', 'Somewhere beneath the floor, the old machinery ticked like a patient clock.', 'The wind tried the shutters and, finding them locked, moved on.', 'A logbook sat open to a page of tidy, unremarkable entries.', '{n} hummed three notes of a song and could not remember the fourth.'],
+    end: ['{n} wrote a short line in the logbook and shut it with a thump.', 'It was, all things considered, an ordinary visit to the top of the tower.', 'Then {n} went back to polishing the railing.'] },
+  { title: 'The Bicycle Mender',
+    intro: '{n} ran a cramped bicycle workshop wedged between a tailor and a shop that sold only buttons.',
+    mid: ['A wheel hung from a hook, perfectly true and entirely unclaimed.', 'The bell above the door gave one tired jingle as a customer came and went.', '{n} cleaned a chain with a toothbrush kept for that purpose alone.', 'Spokes, spanners and spare tubes hung from the walls in patient rows.', 'A radio argued quietly with itself about football.', "There was grease on {n}'s hands, on the counter, and somehow on the ceiling.", "A child's tricycle waited by the door with a flat tire and a hopeful air.", '{n} tightened a bolt a quarter turn, then a quarter turn more.', "The cat who lived there, officially no one's, watched from a stack of boxes.", 'A tangle of old inner tubes drooped from a nail like sleeping snakes.'],
+    end: ['{n} wiped both hands on a rag and surveyed the finished repair.', 'The wheel spun without a whisper, which was all anyone could ask.', '{n} tagged the bicycle and set it by the door.'] },
+  { title: 'The Glasshouse',
+    intro: '{n} tended a long glasshouse behind the town library, where tomatoes and orchids shared a stubborn peace.',
+    mid: ['Condensation beaded on the panes and slid down in slow, crooked lines.', '{n} pinched back a seedling with two careful fingers.', 'A watering can with a dented spout sat where it always sat.', 'The tomato vines had grown past their stakes and were now making their own plans.', "There was soil under {n}'s fingernails, and that was entirely fine.", 'A hand-lettered sign asked visitors not to touch the orchids and was widely ignored.', 'The warm air smelled of damp earth and green leaves.', '{n} counted the new shoots in the third row, then counted them again.', 'A small fan turned in the corner, stirring nothing in particular.', 'One pot had cracked down the middle, and {n} taped it as a favor to the plant.'],
+    end: ['{n} hung the trowel on its nail, where it belonged.', 'The orchids, as usual, gave no thanks at all.', 'One last check of the vents, and the work was done.'] },
+  { title: 'The Ferry Hand',
+    intro: '{n} worked the little cable ferry that carried people, bicycles and the occasional goat across a wide brown river.',
+    mid: ['The deck planks creaked in a rhythm {n} no longer noticed.', 'A rope as thick as an arm groaned through its iron guide.', 'On the far bank, a van waited with its engine idling.', '{n} coiled a line, uncoiled it, and coiled it again, differently.', 'The river slid past, smooth and in no hurry whatsoever.', 'A stranger stood at the rail and photographed the water as if it might leave.', 'The little engine coughed once, thought better of it, and carried on.', 'Spilled paint on the deck had faded into a cheerful stain.', 'A goat, who had paid nothing, gazed across the water with great dignity.', '{n} tipped a hat to the stranger, or at least to the camera.'],
+    end: ['The ramp clanked down on the far side and the crossing was done.', '{n} waved the van aboard and began the trip back.', 'It was a short crossing and, as always, a satisfying one.'] },
+  { title: 'The Print Shop',
+    intro: '{n} ran a one-room print shop where posters for bake sales and elections were set by hand.',
+    mid: ['Drawers of metal type lined the wall, each letter in its own small compartment.', '{n} set a line of type backwards, as one does, and checked it in a mirror.', 'A fresh sheet hung on the drying line, still faintly smelling of ink.', 'The press clanked once, a deep and cheerful iron sound.', 'There was a long-running argument about the letter E, of which the shop never had enough.', "A customer's order lay on the counter in handwriting that required translation.", '{n} wiped a smudge from one thumb and left a new one on the counter.', 'Stacks of paper stood in uneven towers, leaning toward one another like gossips.', 'The ink was the color of a plum and just as stubborn.', 'A stray capital Q sat alone on the floor, unclaimed and unbothered.'],
+    end: ['{n} pulled one last proof and held it up to be judged.', 'Not a single letter was out of place, which almost never happened.', 'The order was done, and {n} stacked it neatly.'] }
+];
+
+const GENERIC = [
+  'A door somewhere closed with a soft, definite click.',
+  '{n} made a note on the back of an envelope and promptly lost it.',
+  'Somebody down the hall laughed at something and then stopped.',
+  'A pen rolled off the table, and {n} let it go.',
+  'There was a smell of coffee, though no one could say whose.',
+  '{n} hummed a tune that had no particular beginning.',
+  "A neighbor's radio was playing something with a great many trumpets.",
+  '{n} adjusted a collar, then a sleeve, then gave up on the whole business.',
+  'The floor had a board that creaked in exactly one spot, and {n} stepped over it.',
+  'A bag of something sat unopened on the counter, waiting for its moment.',
+  '{n} read the same line twice and decided it was fine.',
+  'A fly investigated the window and found it firmly shut.',
+  'The pipes knocked twice, as they always did.',
+  '{n} tied a shoelace that did not need tying.',
+  'Someone had left a mug on the sill, a quarter full.',
+  '{n} stretched until something in the back clicked.',
+  'A cardboard box in the corner held more than anyone remembered.',
+  '{n} rehearsed a sentence silently and then never needed it.',
+  'The kettle clicked off, though nobody remembered switching it on.',
+  'A drawer stuck, then gave way all at once.'
+];
+SCENES.push(
+  { title: 'The Pharmacy Counter',
+    intro: '{n} worked the counter of a small pharmacy where the bell above the door had a mind of its own.',
+    mid: ['Rows of amber bottles stood in labeled ranks behind the glass.', '{n} counted pills into a tray with a little spatula, tapping out the last few.', 'A scale in the corner was set, as ever, a hair too high.', 'A rack of reading glasses turned slowly on its stand every time the door opened.', 'The label printer chattered and produced a strip a little too long.', 'A jar of lollipops for the brave sat beside the register.', '{n} checked a prescription against the shelf and then against the shelf again.', 'The paper bags crackled like small fires.'],
+    end: ['{n} stapled the bag shut and slid it across the counter.', 'The bell above the door rang once more, for no reason at all.'] },
+  { title: 'The Train Station',
+    intro: '{n} swept the platforms of a small station where the trains stopped only when they felt like it.',
+    mid: ['A bench held a single forgotten umbrella, closed and waiting.', 'The departures board flipped through its letters with a sound like shuffled cards.', '{n} straightened a poster for a seaside resort that no longer took bookings.', 'A pigeon walked the length of the platform with the air of an inspector.', 'The tracks hummed faintly, some distant train announcing itself long before it came.', 'A vending machine blinked and dispensed nothing.', '{n} wiped a bench that had been wiped already.', 'Somebody had chalked a hopscotch grid near the ticket window.'],
+    end: ['The train came in at last, sighed, and opened its doors.', '{n} stepped back and let the few passengers go by.'] },
+  { title: 'The Observatory',
+    intro: '{n} looked after a hilltop observatory, a white dome with a telescope older than anyone on staff.',
+    mid: ['The dome rotated with a groan that had become a kind of music.', '{n} oiled a gear and listened to it approve.', 'Charts and star atlases lay in drifts across the long table.', 'A kettle on a hot plate muttered in the corner of the control room.', 'A brass plaque on the wall listed names of people long since retired.', 'The spiral stair was so narrow that two visitors always had to negotiate.', '{n} wiped a lens with the delicate care reserved for sleeping animals.', 'A small cactus on the windowsill had survived three directors.'],
+    end: ['{n} recorded a few numbers in a ledger with a very sharp pencil.', 'The dome fell quiet, and the telescope settled back to rest.'] },
+  { title: 'The Hotel Front Desk',
+    intro: '{n} manned the front desk of a hotel that had once been grand and was now merely comfortable.',
+    mid: ['A bell on the desk waited for someone to ring it.', 'The key rack held its brass fobs in tidy rows, one slot empty.', '{n} straightened a pile of brochures about local attractions that were mostly closed.', 'The carpet in the lobby had a pattern that suggested something from forty years ago.', 'A suitcase on wheels rolled past with a soft, rumbling complaint.', 'The elevator announced each floor in a voice of weary patience.', 'A potted fern in the corner had been dusted and was proud of it.', '{n} found a pen that worked and guarded it.'],
+    end: ['{n} handed over a key with a small, practiced smile.', 'The elevator pinged, and the lobby settled again.'] },
+  { title: 'The Radio Booth',
+    intro: '{n} ran a tiny community radio station out of a converted storeroom above a hardware store.',
+    mid: ['The microphone wore a foam cover the color of weak tea.', '{n} slid a fader up, listened, and slid it back.', 'Records and cassettes crowded every shelf, some with labels in handwriting only {n} could read.', 'A red light above the door burned steadily to warn off visitors.', 'A pair of headphones hung on a hook, still faintly warm.', 'The studio smelled of dust, solder and old coffee.', 'A hand-drawn schedule on the wall had been corrected in three colors of ink.', '{n} cleared a throat and decided not to speak just yet.'],
+    end: ['{n} faded the music up and leaned back in the chair.', 'Out in the world, someone was listening, and that was enough.'] },
+  { title: 'The Laundromat',
+    intro: '{n} minded a corner laundromat where the dryers hummed in a dozen different keys.',
+    mid: ['A row of washers turned their round windows to the room like patient eyes.', 'A lone sock lay on the folding table, widowed and unclaimed.', '{n} counted quarters into a coin tray by feel.', 'The detergent smelled of lavender, or what a factory believed to be lavender.', 'A paperback with a cracked spine sat on a chair, left by someone in a hurry.', 'The floor had a faint, permanent warmth from the vents.', 'A hand-lettered sign promised that the change machine would be fixed soon.', 'A dryer finished with a buzz, and no one came for it.'],
+    end: ['{n} folded a towel into thirds, then a neat square.', 'The last machine rumbled to a stop, and the room grew pleasantly quiet.'] },
+  { title: 'The Corner Diner',
+    intro: '{n} flipped eggs at a corner diner with six stools, four booths, and an opinion about everything.',
+    mid: ['The coffee pot was always on and always a little too strong.', 'A pie case on the counter turned slowly, displaying its wares.', '{n} cracked an egg with one hand and flicked the shell with the other.', 'The jukebox in the corner played a song nobody had picked.', 'Ketchup bottles stood in a row, each at a slightly different level of hope.', 'The menu had one laminated page and several handwritten corrections.', 'A regular at the end of the counter was doing the crossword in pen.', 'The grill hissed and spat like an affectionate cat.'],
+    end: ['{n} slid a plate onto the counter with a clink.', 'The bell over the door rang, and in came another customer.'] },
+  { title: 'The Taxi Driver',
+    intro: '{n} drove a yellow taxi that smelled faintly of peppermint and old maps.',
+    mid: ['A small plastic dog on the dashboard nodded at every pothole.', 'The meter ticked with the dry, steady sound of a distant clock.', '{n} took a corner with the unhurried confidence of long practice.', 'A passenger in the back seat was whispering into a phone.', 'The radio crackled with a dispatcher who sounded perpetually tired.', 'A parking ticket was tucked behind the visor and ignored.', '{n} knew every shortcut in town, and two that did not exist.', 'Rain on the windshield, or a car wash, or a memory; it was hard to say.'],
+    end: ['{n} pulled over, set the meter, and turned around to smile.', 'The passenger paid in coins and tipped in advice.'] },
+  { title: 'The Library Desk',
+    intro: '{n} sat behind the circulation desk of a library where the radiators clanked and the books were mostly happy.',
+    mid: ['A cart of returns leaned slightly to one side, like a tired animal.', 'The stamp pad had dried to the color of an old bruise.', '{n} slid a book across the counter, spine first, with great ceremony.', 'A visitor in the picture book corner was reading aloud to a stuffed rabbit.', 'The card catalog still stood in the corner, mostly out of loyalty.', 'A hushed argument about a missing biography was going on near the stacks.', 'The carpet muffled every step into a sort of general murmur.', 'A sign on the desk read QUIET PLEASE in letters that had given up hope.'],
+    end: ['{n} checked the book out and stamped the slip with a soft thump.', 'The radiator clanked, as if to say that was all.'] },
+  { title: 'The Harbor Crane',
+    intro: '{n} operated a crane at a small harbor, lifting containers that were brighter than the weather.',
+    mid: ['The cab smelled of rubber, hot dust and instant coffee.', 'A gull sat on the rail, unimpressed by the machinery.', '{n} eased the joystick forward, and a box the size of a house swung out over the water.', 'Far below, a worker in a yellow vest waved a flag with enormous calm.', 'The wire cable sang as it took the strain.', 'A paper cup rolled across the floor of the cab with every sway.', 'A radio muttered numbers that meant something only to the crew.', '{n} lowered the container as gently as setting down a cup.'],
+    end: ['The hook swung free, and the crane settled with a long exhale.', '{n} marked the number in a notebook and reached for the next lift.'] },
+  { title: 'The Mountain Hut',
+    intro: '{n} kept a stone hut on a mountain pass, where hikers came for soup and left with stories.',
+    mid: ['A pot of lentil soup ticked quietly on the stove.', 'Boots stood in a crooked row by the door, steaming faintly.', '{n} chopped an onion with the slow rhythm of someone in no hurry.', 'Maps and handwritten notes covered the wall, pinned over older maps and notes.', 'A guestbook lay open, filled with sketches and one spelling mistake.', 'The old iron stove smelled of warm metal and woodsmoke.', 'A bell by the door was rung by every hiker, whether needed or not.', 'A dog slept on the rug and twitched at imaginary rabbits.'],
+    end: ['{n} ladled a bowl of soup and set it on the table with a nod.', 'The wind leaned on the door once, politely, and moved on.'] },
+  { title: 'The Toll Booth',
+    intro: '{n} worked a toll booth on a quiet stretch of road where cars came in ones and twos.',
+    mid: ['The coin tray rattled with the weary sound of loose change.', 'A small fan in the corner turned its head from side to side.', '{n} handed back change with a nod, one hand already reaching for the next.', 'A paperback lay open face down beside the register, a bookmark of receipt paper in it.', 'A truck went through, and the whole booth shivered politely.', 'A sign taped to the window read EXACT CHANGE and meant it.', 'The barrier arm rose and fell like the slow wave of a very patient person.', 'A plastic flower on the ledge had faded to the color of a ghost.'],
+    end: ['{n} lifted the arm for a battered green van and wished it luck.', 'The road stretched out empty in both directions, and the booth hummed.'] },
+  { title: 'The Museum Guard',
+    intro: '{n} guarded a small museum whose most popular exhibit was a very large stuffed walrus.',
+    mid: ['The floors squeaked in a pattern that {n} could have played on a flute.', 'A small group stood before a case of arrowheads, one of them pretending not to be bored.', '{n} straightened a placard that was perfectly straight.', 'The walrus gazed into the middle distance with glassy dignity.', 'A visitor leaned too close to a painting and was gently reminded of the line.', 'The air smelled of floor wax and the faint dust of old centuries.', 'A guestbook at the exit held a hundred comments, ninety of them about the walrus.', 'A drinking fountain gurgled in the corridor like an apologetic ghost.'],
+    end: ['{n} paced the gallery once more, hands clasped behind the back.', 'The walrus, as always, said nothing.'] },
+  { title: 'The Pottery Studio',
+    intro: '{n} taught pottery in a cluttered studio with a wheel that squeaked a note somewhere near F-sharp.',
+    mid: ['Wet clay slapped against the wheel with a soft, satisfying sound.', 'Shelves of unglazed bowls waited in rows like pale, patient mushrooms.', '{n} pulled a wall up from the spinning lump with two careful thumbs.', 'A bucket of slip stood in the corner, thick as pudding.', 'A student held up a lopsided mug and waited bravely for a verdict.', 'The kiln ticked as it cooled, like a slow clock.', 'Gray dust lay over everything, including the radio, which kept playing.', 'An apron on a hook was stiff with a hundred earlier mistakes.'],
+    end: ['{n} lifted the finished pot off the wheel with a wire and a deep breath.', 'It was not perfect, which was exactly the point.'] },
+  { title: 'The Beekeeper',
+    intro: '{n} kept thirty hives at the edge of an orchard, where the grass was long and the fence leaned.',
+    mid: ['A smoker puffed gray smoke that smelled of burning pine needles.', 'The hum from the hives rose and fell like a distant engine.', '{n} lifted a frame, checked it, and set it back with great tenderness.', 'A veil hung from a nail, its mesh gone soft with age.', 'Jars of honey lined a shelf in the shed, each glowing a different shade of gold.', 'A bee walked across the back of a glove, thoughtful and unhurried.', '{n} knew each hive by its temper, and spoke to them accordingly.', 'A weathered notebook recorded the fortunes of every colony in cramped handwriting.'],
+    end: ['{n} closed the lid and gave it a pat, as one might a horse.', 'The hum settled, and the orchard went on being an orchard.'] },
+  { title: 'The Windmill',
+    intro: '{n} kept an old windmill turning on a flat, windy plain where nothing else stood taller than a fence.',
+    mid: ['The sails turned with a slow, creaking sigh.', 'Flour dust lay in the corners of the mill like a fine snow.', '{n} ran a hand along a beam worn smooth by two centuries of hands.', 'The great stones ground against one another with a low, steady rumble.', 'A sack of grain slumped by the door, tied with a knot nobody could undo.', 'A cat lay on the warmest beam, supervising.', 'The whole building trembled gently, the way a large animal does when it breathes.', 'A small ledger on a nail recorded the day\'s weight in pencil.'],
+    end: ['{n} tied the last sack and hauled it into the corner.', 'The sails turned on, unconcerned by any of it.'] },
+  { title: 'The Newsroom',
+    intro: '{n} edited stories at a small newspaper whose newsroom held eight desks and one very ambitious plant.',
+    mid: ['A phone rang somewhere and was answered by the wrong person.', 'Notes and clippings drifted across every surface like leaves.', '{n} cut a sentence in half and then found it better.', 'A coffee machine in the corner groaned and produced something brown.', 'An old typewriter on a shelf served as a paperweight and a conscience.', 'The corkboard held three layers of pinned notices, none of them current.', 'A reporter muttered a headline aloud and tried it in three different voices.', 'The printer jammed, as it did when anyone looked at it too hopefully.'],
+    end: ['{n} typed the last line and read it aloud once, quietly.', 'The story was filed, and a small cheer rose from one desk.'] },
+  { title: 'The Piano Tuner',
+    intro: '{n} tuned pianos for a living and carried a wooden case of tools that clinked like a small orchestra.',
+    mid: ['A single note rang out and hung in the air, slightly flat.', '{n} turned a pin a hair\'s breadth and sounded the note again.', 'The lid of the piano lay open like the wing of a large, dark bird.', 'Inside, the strings caught a little of the light and held it.', 'A felt wedge was tucked between two strings to keep one note quiet.', 'The owner of the piano hovered nearby, pretending not to listen.', 'A small cloud of dust rose from the soundboard and drifted away.', '{n} played a chord and leaned in, eyes closed, as if to taste it.'],
+    end: ['{n} struck the final octave and let it ring out into the room.', 'The piano sounded, for the first time in years, like itself.'] },
+  { title: 'The Airport Gate',
+    intro: '{n} worked the gate at a small regional airport with one runway and a great deal of optimism.',
+    mid: ['A row of seats of a particular, unforgivable orange faced the window.', 'The monitor above the gate flickered and caught up to itself.', '{n} scanned a boarding pass with a polite beep.', 'A traveler slept upright with a hat over the eyes and a bag in the lap.', 'A passenger pressed a nose to the glass and narrated each plane.', 'The announcement chimed, and everyone checked the same bit of paper.', 'A tiny cafe nearby sold exactly one kind of sandwich.', 'Wheels rumbled somewhere in the distance, and the floor knew it first.'],
+    end: ['{n} closed the door to the jet bridge with a soft thunk.', 'Outside the glass, a plane turned and set off down the runway.'] },
+  { title: 'The Veterinary Clinic',
+    intro: '{n} worked at a small veterinary clinic where the waiting room held at least one nervous dog at all times.',
+    mid: ['A cat in a carrier regarded the room with long, slow disdain.', 'A scale by the wall was tilted to show the weights of everything from hamsters to Labradors.', '{n} knelt to calm a trembling spaniel and was licked for the trouble.', 'A poster of tidy dog teeth hung over the counter.', 'The air smelled of disinfectant and the faint, hopeful scent of treats.', 'A parrot in the corner offered the occasional comment.', 'Paw prints in clay hung on the wall, a gallery of earlier patients.', 'A basket of chew toys waited by the door for anyone brave.'],
+    end: ['{n} scratched the spaniel behind the ears and signed the chart.', 'The dog trotted out wagging, as if the whole thing had been a social call.'] },
+  { title: 'The Subway Busker',
+    intro: '{n} played violin in a tunnel under the city, where the acoustics were generous and the audience was mostly in motion.',
+    mid: ['A case lay open on the tiles with a handful of coins in it.', 'The notes swelled into the curved ceiling and came back a little larger.', '{n} drew the bow across the strings and a passer-by slowed, just slightly.', 'A train roared in the distance and then arrived, drowning everything for a moment.', 'A dog tugged its owner toward the music and was gently towed away.', 'A sign taped to the case read REQUESTS ACCEPTED, MOSTLY.', 'The tiles gave back every footstep as a small, sharp click.', '{n} slid into a bar of something older than the tunnel itself.'],
+    end: ['{n} finished the tune and bowed to nobody in particular.', 'A single coin rang in the case, and that was the applause.'] },
+  { title: 'The Lab Bench',
+    intro: '{n} worked at a long lab bench where every instrument was a little older than it admitted.',
+    mid: ['A row of glass tubes stood in a rack, each holding a different shade of nothing much.', 'A centrifuge spun up with a rising whine and settled into a hum.', '{n} wrote a number in a notebook and underlined it twice.', 'A sticky label on a jar read DO NOT TOUCH in two different handwritings.', 'A small refrigerator in the corner hummed a deep, contented note.', 'A graph on the monitor wobbled upward, then reconsidered.', 'The safety goggles had been worn so often they had a permanent fog.', 'A bright laminated sign reminded everyone about the eyewash station.'],
+    end: ['{n} capped the last tube and set it carefully in the rack.', 'The numbers, for once, agreed with each other.'] },
+  { title: 'The Bookshop',
+    intro: '{n} ran a narrow bookshop that smelled of paper, dust and a faint, unplaceable cinnamon.',
+    mid: ['A ladder on a rail rolled along the wall with a squeak.', 'A stack of old paperbacks leaned in the corner, deeply unbothered.', '{n} slipped a bookmark into a novel and put it back on the shelf.', 'A cat slept in the window display on top of a very serious history.', 'The till had a drawer that stuck and then flew open.', 'A handwritten card recommended a book with the words, "Trust me."', 'A customer stood in the poetry aisle, reading the same page for a long time.', 'The bell on the door gave a bright, small ding whenever someone entered.'],
+    end: ['{n} wrapped a book in brown paper and tied it with string.', 'The customer left with a smile and a book that needed no further introduction.'] },
+  { title: 'The Sailmaker',
+    intro: '{n} made sails in a long loft above a boatyard, where a spread of canvas covered the entire floor.',
+    mid: ['A needle as long as a finger flashed through the heavy cloth.', 'Chalk lines crossed the canvas in confident curves.', '{n} knelt to run a thumb along a seam, feeling for a flaw.', 'Rope coils and brass grommets sat in bins along the wall.', 'The floor smelled of tar, canvas and the faint sweetness of rope.', 'A boy below was banging at a hull, and the whole loft hummed with it.', 'An old photograph of a racing yacht hung beside the window, slightly crooked.', 'A sewing machine the size of a small cart clattered through a seam.'],
+    end: ['{n} knotted the last stitch and bit the thread.', 'The sail lay spread across the floor, waiting for a wind to try it.'] }
+);
+NAMES.push('Aiko', 'Bastien', 'Chidi', 'Dalia', 'Emeka', 'Farida', 'Gunnar', 'Hana', 'Ibrahim', 'Joaquín', 'Kalani', 'Leila', 'Matteo', 'Nadia', 'Oluwaseun', 'Priya', 'Quentin', 'Rosalind', 'Saoirse', 'Tariq', 'Uma', 'Viktor', 'Wanjiru', 'Ximena', 'Yusuf', 'Zofia', 'Amara', 'Bao', 'Camille', 'Dev', 'Elif', 'Fionn', 'Greta', 'Hiro', 'Imani', 'Jasper', 'Katya', 'Lior', 'Mei', 'Nikolai', 'Odalys', 'Pavel', 'Rhea', 'Sione', 'Thandiwe', 'Ulrik', 'Vera', 'Wilhelmina', 'Xavier', 'Yara', 'Zeke', 'Ada', 'Beatriz', 'Cyrus', 'Delphine', 'Ezra', 'Freya', 'Gael', 'Hester', 'Ivo', 'Jun', 'Keiko', 'Lars', 'Mireille', 'Nia', 'Orla', 'Pilar', 'Rafael', 'Soraya', 'Tobias', 'Una', 'Valentina', 'Wolfgang', 'Xiu', 'Yasmin', 'Zane', 'Abel', 'Brigid', 'Cosmo', 'Dara', 'Esme', 'Fatima', 'Gideon', 'Hattie', 'Isidro', 'Jamila', 'Koji', 'Lena', 'Marcus', 'Noor', 'Otto', 'Petra', 'Quill', 'Ravi', 'Sunniva', 'Teodor', 'Ugo', 'Vivek', 'Willa', 'Yan', 'Zora', 'Anouk', 'Bram', 'Cleo', 'Dante', 'Elsie', 'Felix', 'Gianna', 'Hugo');
+
+const parts = min => { const h24 = Math.floor(min / 60), m = min % 60; return { h: String(h24 % 12 || 12), mm: pad(m), mer: h24 >= 12 ? 'PM' : 'AM' }; };
+const fmt = min => { const p = parts(min); return p.h + ':' + p.mm + p.mer; };
+const slots = p => { const h = p.h.padStart(2, ' '); return [h[0] === ' ' ? null : h[0], h[1], p.mm[0], p.mm[1]]; };
+const toMin = p => ((+p.h % 12) + (p.mer === 'PM' ? 12 : 0)) * 60 + (+p.mm);
+
+function grade(g, a) {
+  const gs = slots(g), as = slots(a), res = new Array(5).fill('miss'), left = {};
+  for (let i = 0; i < 4; i++) {
+    if (gs[i] !== null && gs[i] === as[i]) res[i] = 'ok';
+    else if (as[i] !== null) left[as[i]] = (left[as[i]] || 0) + 1;
+  }
+  for (let i = 0; i < 4; i++) {
+    if (res[i] === 'ok') continue;
+    if (gs[i] === null) { res[i] = 'blank'; continue; }
+    if (left[gs[i]] > 0) { res[i] = 'near'; left[gs[i]]--; }
+  }
+  res[4] = g.mer === a.mer ? 'ok' : 'miss';
+  return res;
+}
+
+/* Typing: hour (1 or 2 digits), minutes (2 digits), meridiem. Returns {e} or {err}. */
+const emptyEntry = () => ({ h: '', mm: '', mer: '', phase: 'h' });
+function typeDigit(e, d) {
+  const n = { ...e }, v = +d;
+  if (n.phase === 'h') {
+    if (n.h === '') { n.h = d; if (v >= 2) n.phase = 'm'; return { e: n }; }
+    if (n.h === '0') { if (v === 0) return { err: 'Hours run from 1 to 12.' }; n.h = '0' + d; n.phase = 'm'; return { e: n }; }
+    if (n.h === '1') {
+      if (v <= 2) { n.h = '1' + d; n.phase = 'm'; return { e: n }; }
+      if (v > 5) return { err: 'Minutes only go up to 59.' };
+      n.phase = 'm'; n.mm = d; return { e: n };
+    }
+    return { err: 'Type the minutes next.' };
+  }
+  if (n.mm === '') { if (v > 5) return { err: 'Minutes only go up to 59.' }; n.mm = d; return { e: n }; }
+  if (n.mm.length === 1) { n.mm += d; return { e: n }; }
+  return { err: 'Add AM or PM, then press enter.' };
+}
+function typeColon(e) {
+  if (e.phase === 'm') return { e };
+  if (e.h === '' || e.h === '0') return { err: 'Type the hour first.' };
+  return { e: { ...e, phase: 'm' } };
+}
+function backspace(e) {
+  const n = { ...e };
+  if (n.mer) { n.mer = ''; return n; }
+  if (n.mm) { n.mm = n.mm.slice(0, -1); return n; }
+  if (n.phase === 'm') { n.phase = 'h'; n.h = n.h.slice(0, -1); return n; }
+  n.h = n.h.slice(0, -1); return n;
+}
+function entryToGuess(e) {
+  if (!e.h) return { err: 'Start with the hour.' };
+  if (e.mm.length < 2) return { err: 'Minutes need two digits, like 05 or 30.' };
+  if (!e.mer) return { err: 'Add AM or PM.' };
+  const h = parseInt(e.h, 10), m = parseInt(e.mm, 10);
+  if (!(h >= 1 && h <= 12) || !(m >= 0 && m <= 59)) return { err: "That isn't a real time on a 12-hour clock." };
+  return { p: { h: String(h), mm: pad(m), mer: e.mer } };
+}
+
+const HOUR_WORDS = ['twelve', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven'];
+const CLOCK_LINES = ['The clock on the wall said {t}.', 'The old clock above the door pointed to {t}.', 'Glancing up at the clock, {n} saw it was {t}.', 'By the clock, it was {t}.', 'A clock ticked nearby, and it read {t}.'];
+/* A sentence that names the time with no AM or PM. 'approx' rounds to the nearest quarter hour and says it in words. */
+function clockClue(t, mode, rng, name) {
+  let shown;
+  if (mode === 'exact') {
+    shown = (Math.floor(t / 60) % 12 || 12) + ':' + pad(t % 60);
+  } else {
+    const r = (Math.round(t / 15) * 15) % 1440, h = Math.floor(r / 60) % 12, m = r % 60;
+    shown = 'about ' + (m === 0 ? HOUR_WORDS[h] + " o'clock" : m === 15 ? 'a quarter past ' + HOUR_WORDS[h] : m === 30 ? 'half past ' + HOUR_WORDS[h] : 'a quarter to ' + HOUR_WORDS[(h + 1) % 12]);
+  }
+  return { text: pick(rng, CLOCK_LINES).replace('{t}', shown).replace(/\{n\}/g, name), why: 'The clock read ' + shown + ', with no AM or PM.' };
+}
+
+function buildStory(seed, o) {
+  const rng = mulberry32(hashStr(seed));
+  const t = Math.floor(rng() * (1440 / o.step)) * o.step;
+  const scene = pick(rng, SCENES), name = pick(rng, NAMES);
+  const N = Math.max(4, Math.min(12, o.length)), body = N - 2, useClock = o.clock === 'approx' || o.clock === 'exact';
+  const dens = { subtle: .35, balanced: .5, clear: .65 }[o.subtlety] || .5;
+  const wts = { subtle: { 1: 3, 2: 1, 3: 2 }, balanced: { 1: 2, 2: 2, 3: 2 }, clear: { 1: 1, 2: 3, 3: 2 } }[o.subtlety] || { 1: 2, 2: 2, 3: 2 };
+  const room = body - (useClock ? 1 : 0) - (body >= 5 ? 1 : 0);
+  const want = Math.max(1, Math.min(room, 7, Math.max(2, Math.round(N * dens))));
+  const pool = HINTS.filter(h => inRange(t, h.from, h.to)), chosen = [];
+  /* One clue from each kind first (vague, part of the day, earlier event), so the clues back each other up. */
+  for (const lvl of shuffle(rng, [1, 2, 3])) {
+    if (chosen.length >= want) break;
+    const c = pool.filter(h => h.lvl === lvl);
+    if (c.length) { const h = pick(rng, c); pool.splice(pool.indexOf(h), 1); chosen.push(h); }
+  }
+  while (chosen.length < want && pool.length) {
+    const tot = pool.reduce((s, h) => s + wts[h.lvl], 0);
+    let r = rng() * tot, i = 0;
+    for (; i < pool.length; i++) { r -= wts[pool[i].lvl]; if (r <= 0) break; }
+    chosen.push(pool.splice(Math.min(i, pool.length - 1), 1)[0]);
+  }
+  const order = shuffle(rng, [...Array(body).keys()]);
+  const at = new Set(order.slice(0, chosen.length)), clockAt = useClock ? order[chosen.length] : -1;
+  const fill = shuffle(rng, scene.mid.concat(shuffle(rng, GENERIC).slice(0, 3))), sub = s => s.replace(/\{n\}/g, name);
+  let hi = 0;
+  const sentences = [{ text: sub(scene.intro), hint: null }];
+  for (let i = 0; i < body; i++) {
+    if (i === clockAt) { const c = clockClue(t, o.clock, rng, name); sentences.push({ text: c.text, hint: { why: c.why, lvl: 0 } }); }
+    else if (at.has(i)) { const h = chosen[hi++]; sentences.push({ text: sub(h.text), hint: { why: h.why, lvl: h.lvl } }); }
+    else sentences.push({ text: sub(fill.shift()), hint: null });
+  }
+  sentences.push({ text: sub(pick(rng, scene.end)), hint: null });
+  return { t, title: scene.title, name, sentences };
+}
+/*TEST-END*/
+
+/* ---------- app ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const DEFAULTS = { length: 8, guesses: 5, subtlety: 'balanced', step: 5, source: 'random', clock: 'approx', timer: true, arrow: false, theme: 'system', accent: '#3f5ad6', cb: false, font: 'serif', size: 'm' };
+const STORY_KEYS = ['length', 'guesses', 'subtlety', 'step', 'source', 'clock'];
+const ACCENTS = [['Indigo', '#3f5ad6'], ['Teal', '#0f7f82'], ['Rose', '#c2375f'], ['Amber', '#a15c00'], ['Forest', '#2c7a4b'], ['Violet', '#7048c9'], ['Graphite', '#3d4452']];
+const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } };
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+let settings = { ...DEFAULTS, ...load('turgle.settings', {}) };
+let stats = { played: 0, wins: 0, streak: 0, best: 0, dist: Array(8).fill(0), ...load('turgle.stats', {}) };
+settings.length = Math.max(4, settings.length);
+let history = load('turgle.history', []);
+let themeTouched = false, state = null, armed = false, armTimer = 0, toastTimer = 0;
+
+const ICON = {
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5H9l-6 7 6 7h11z"/><path d="M13 10l4 4M17 10l-4 4"/></svg>',
+  enter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"/></svg>'
+};
+
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 1900);
+}
+
+function todayKey() { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+
+function newGame(forceRandom) {
+  const daily = settings.source === 'daily' && !forceRandom;
+  const seed = daily ? `d:${todayKey()}:${settings.length}:${settings.step}:${settings.subtlety}:${settings.clock}` : `r:${Date.now()}:${Math.random()}`;
+  const story = buildStory(seed, settings);
+  state = { story, answer: parts(story.t), guesses: [], revealed: 0, status: 'play', entry: emptyEntry(), max: settings.guesses, busy: false, startAt: 0, elapsed: 0, splits: [], newBest: false, revealRow: -1, popSet: [], shakeRow: false, daily };
+  armed = false; render();
+}
+
+/* ---------- rendering ---------- */
+function entrySlots(e) {
+  const h = e.h.replace(/^0(?=\d)/, '').padStart(2, ' ');
+  return [h[0] === ' ' ? '' : h[0], h[1] === ' ' ? '' : h[1], e.mm[0] || '', e.mm[1] || '', e.mer];
+}
+function tilesHTML(vals, res, opts = {}) {
+  const t = (i, cls) => {
+    const v = vals[i], s = res ? res[i] : '';
+    const filled = !res && v ? ' filled' : '', pop = !res && opts.pop && opts.pop[i] ? ' pop' : '';
+    return `<div class="tile${cls || ''}${filled}${pop}"${s ? ` data-s="${s}"` : ''} style="--i:${i}"${s ? ` aria-label="${esc(String(v || 'blank'))}, ${s === 'ok' ? 'correct place' : s === 'near' ? 'in the time, wrong place' : s === 'blank' ? 'empty' : 'not in the time'}"` : ''}>${esc(String(v || ''))}</div>`;
+  };
+  return t(0) + t(1) + '<div class="colon" aria-hidden="true">:</div>' + t(2) + t(3) + t(4, ' mer');
+}
+function dirOf(p) {
+  let d = toMin(state.answer) - toMin(p);
+  d = ((d % 1440) + 1440) % 1440; if (d > 720) d -= 1440;
+  return d > 0 ? 'later' : 'earlier';
+}
+function renderStory() {
+  const s = state.story, over = state.status !== 'play' && !state.busy;
+  const paras = [];
+  for (let i = 0; i < s.sentences.length; i += 3) paras.push(s.sentences.slice(i, i + 3));
+  $('#story-text').innerHTML = paras.map(p => '<p>' + p.map(x => `<span${over && x.hint ? ' class="hint-on"' : ''}>${esc(x.text)}</span>`).join(' ') + '</p>').join('');
+  $('#story-title').textContent = s.title;
+  $('#story-count').textContent = state.daily ? 'Daily story' : 'Random story';
+  const left = state.max - state.guesses.length;
+  $('#guess-meta').innerHTML = (state.status === 'play' ? `${state.guesses.length} of ${state.max} guesses used` : `${s.sentences.length} sentences`);
+  tickTimer();
+  $('#btn-new').textContent = armed ? 'Skip this story?' : (settings.source === 'daily' ? 'Random story' : 'New story');
+  $('#btn-new').title = left < 0 ? '' : '';
+}
+function renderBoard() {
+  const b = $('#board');
+  b.classList.toggle('has-dir', settings.arrow);
+  let html = '';
+  for (let r = 0; r < state.max; r++) {
+    if (r < state.guesses.length) {
+      const g = state.guesses[r], vals = slots(g.p).map(x => x === null ? '' : x).concat(g.p.mer);
+      const won = toMin(g.p) === toMin(state.answer);
+      const d = settings.arrow && !won ? dirOf(g.p) : null;
+      html += `<div class="row${state.revealRow === r ? ' reveal' : ''}" role="group" aria-label="Guess ${r + 1}: ${fmt(toMin(g.p))}">${tilesHTML(vals, g.res)}<span class="dir${d ? '' : ' none'}" title="${d ? 'The answer is ' + d : ''}">${d ? (d === 'later' ? ICON.up : ICON.down) : ''}</span></div>`;
+    } else if (r === state.guesses.length && state.status === 'play') {
+      html += `<div class="row${state.shakeRow ? ' shake' : ''}" role="group" aria-label="Guess ${r + 1}, in progress">${tilesHTML(entrySlots(state.entry), null, { pop: state.popSet })}<span class="dir none"></span></div>`;
+    } else {
+      html += `<div class="row" aria-hidden="true">${tilesHTML(['', '', '', '', ''], null)}<span class="dir none"></span></div>`;
+    }
+  }
+  b.innerHTML = html;
+  state.revealRow = -1; state.popSet = []; state.shakeRow = false;
+}
+function keyStates() {
+  const ks = {}, ans = slots(state.answer), rank = { miss: 1, near: 2, ok: 3 };
+  const set = (k, s) => { if (!ks[k] || rank[s] > rank[ks[k]]) ks[k] = s; };
+  state.guesses.slice(0, state.revealed).forEach(g => {
+    slots(g.p).forEach((d, i) => { if (d === null) return; set(d, ans[i] === d ? 'ok' : ans.includes(d) ? 'near' : 'miss'); });
+    const same = g.p.mer === state.answer.mer;
+    ks[state.answer.mer] = 'ok'; ks[state.answer.mer === 'AM' ? 'PM' : 'AM'] = 'miss';
+    if (!same) { /* both known after one wrong guess */ }
+  });
+  return ks;
+}
+function renderKeypad() {
+  const pad_ = $('#keypad'), play = state.status === 'play';
+  pad_.hidden = !play;
+  if (!play) return;
+  const ks = keyStates();
+  const k = (key, label, cls = '') => `<button class="key ${cls}" data-k="${key}"${ks[key] ? ` data-s="${ks[key]}"` : ''} aria-label="${key === 'back' ? 'Delete' : key === 'enter' ? 'Submit guess' : key === ':' ? 'Colon' : key}">${label}</button>`;
+  pad_.innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map(d => k(d, d)).join('') +
+    k('AM', 'AM', 'small') + k('PM', 'PM', 'small') + k(':', ':') + k('back', ICON.back) + k('enter', ICON.enter, 'enter');
+}
+function renderResult() {
+  const r = $('#result');
+  if (state.status === 'play' || state.busy) { r.hidden = true; return; }
+  const won = state.status === 'won', n = state.guesses.length;
+  const hints = state.story.sentences.filter(s => s.hint).map(s => `<li><q>${esc(s.text)}</q><span>${esc(s.hint.why)}</span></li>`).join('');
+  r.hidden = false;
+  r.innerHTML = `<span class="eyebrow">${won ? 'Solved in ' + n + ' of ' + state.max + (settings.timer ? ' · ' + fmtTime(state.elapsed) + (state.newBest ? ' · New best time' : '') : '') : 'Out of guesses'}</span>
+    <h3>${won ? 'You found the hour' : 'The time was'}</h3>
+    <div class="answer">${fmt(state.story.t)}</div>
+    <p>${won ? 'Nicely read.' : 'Here is how the story pointed to it.'}</p>
+    ${settings.timer ? `<h4>Splits</h4><div class="splits">${state.splits.map((x, i) => `<span><b>${i + 1}</b> ${fmtTime(x)}</span>`).join('')}</div>` : ''}
+    <h4>What the story told you</h4><ul class="why">${hints}</ul>
+    <div class="actions"><button class="btn primary" id="btn-next">${settings.source === 'daily' ? 'Play a random story' : 'New story'}</button><button class="btn" id="btn-share">Copy result</button></div>`;
+  $('#btn-next').onclick = () => newGame(settings.source === 'daily');
+  $('#btn-share').onclick = share;
+}
+function render() { renderStory(); renderBoard(); renderKeypad(); renderResult(); }
+
+/* ---------- input ---------- */
+function shakeRow() { state.shakeRow = true; renderBoard(); }
+function changedSlots(a, b) { const x = entrySlots(a), y = entrySlots(b); return x.map((v, i) => v !== y[i] && y[i] !== ''); }
+function press(k) {
+  if (!state || state.status !== 'play' || state.busy) return;
+  const e = state.entry;
+  if (/^\d$/.test(k)) {
+    const r = typeDigit(e, k);
+    if (r.err) { toast(r.err); shakeRow(); return; }
+    state.popSet = changedSlots(e, r.e); state.entry = r.e;
+  } else if (k === ':') {
+    const r = typeColon(e); if (r.err) { toast(r.err); shakeRow(); return; } state.entry = r.e;
+  } else if (k === 'AM' || k === 'PM') {
+    state.entry = { ...e, mer: k }; state.popSet = [false, false, false, false, true];
+  } else if (k === 'back') {
+    state.entry = backspace(e);
+  } else if (k === 'enter') { return submit(); }
+  if (!state.startAt && k !== 'back') state.startAt = Date.now();
+  renderBoard();
+}
+function submit() {
+  const r = entryToGuess(state.entry);
+  if (r.err) { toast(r.err); shakeRow(); return; }
+  const p = r.p, key = fmt(toMin(p));
+  if (state.guesses.some(g => fmt(toMin(g.p)) === key)) { toast('You already tried ' + key + '.'); shakeRow(); return; }
+  const res = grade(p, state.answer);
+  state.guesses.push({ p, res });
+  state.splits.push(Date.now() - (state.startAt || Date.now()));
+  const won = toMin(p) === toMin(state.answer);
+  const over = won || state.guesses.length >= state.max;
+  if (over) { state.status = won ? 'won' : 'lost'; state.elapsed = Date.now() - (state.startAt || Date.now()); }
+  state.entry = emptyEntry();
+  state.revealRow = state.guesses.length - 1;
+  const wait = reduced() ? 0 : (window.revealMs ?? 1250);
+  state.busy = wait > 0;
+  const mine = state;
+  renderStory(); renderBoard(); if (over) $('#keypad').hidden = true;
+  const done = () => {
+    if (state !== mine) return;
+    mine.busy = false; mine.revealed = mine.guesses.length;
+    if (over) recordResult(won);
+    render();
+    if (over) $('#result').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'nearest' });
+  };
+  wait ? setTimeout(done, wait) : done();
+}
+function fmtTime(ms) {
+  const t = Math.floor(ms / 10), cs = t % 100, s = Math.floor(t / 100), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
+  return h ? `${h}:${pad(m)}:${pad(ss)}.${pad(cs)}` : `${m}:${pad(ss)}.${pad(cs)}`;
+}
+let bestMs = 0;
+function refreshBest() { bestMs = history.length ? Math.min(...history.map(x => x.ms)) : 0; }
+function tickTimer() {
+  const bar = $('#clockbar');
+  if (!bar || !state) return;
+  bar.hidden = !settings.timer;
+  if (!settings.timer) return;
+  const run = state.status === 'play';
+  const ms = run ? (state.startAt ? Date.now() - state.startAt : 0) : state.elapsed;
+  $('#timer').textContent = fmtTime(ms);
+  bar.dataset.s = !run ? (state.status === 'won' ? 'won' : 'lost') : !state.startAt ? 'idle' : (bestMs && ms > bestMs ? 'slow' : 'run');
+  $('#best').textContent = bestMs ? 'Best ' + fmtTime(bestMs) : 'No best yet';
+}
+setInterval(tickTimer, 40);
+function recordResult(won) {
+  stats.played++;
+  if (won) {
+    stats.wins++; stats.streak++; stats.best = Math.max(stats.best, stats.streak); stats.dist[Math.min(state.guesses.length, 8) - 1]++;
+    const prev = history.length ? Math.min(...history.map(x => x.ms)) : Infinity;
+    state.newBest = history.length > 0 && state.elapsed < prev;
+    history.unshift({ ms: state.elapsed, g: state.guesses.length, max: state.max, title: state.story.title, ans: fmt(state.story.t), d: Date.now(), daily: state.daily });
+    history = history.slice(0, 200); save('turgle.history', history); refreshBest();
+  }
+  else stats.streak = 0;
+  save('turgle.stats', stats);
+}
+function share() {
+  const em = { ok: settings.cb ? '🟧' : '🟩', near: settings.cb ? '🟦' : '🟨', miss: '⬛', blank: '⬛' };
+  const lines = state.guesses.map(g => g.res.map(x => em[x]).join(''));
+  const text = `Turgle ${state.status === 'won' ? state.guesses.length : 'X'}/${state.max}${settings.timer ? ' · ' + fmtTime(state.elapsed) : ''}\n` + lines.join('\n');
+  const fallback = () => {
+    let box = $('#share-box');
+    if (!box) { box = document.createElement('textarea'); box.id = 'share-box'; box.className = 'share-box'; box.readOnly = true; box.rows = lines.length + 1; $('.actions', $('#result')).after(box); }
+    box.value = text; box.focus(); box.select(); toast('Select and copy the result below.');
+  };
+  try { navigator.clipboard.writeText(text).then(() => toast('Result copied.'), fallback); } catch (e) { fallback(); }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector('dialog[open]')) return;
+  const t = e.target;
+  if (e.key === 'Enter' && state && state.status !== 'play' && !state.busy && !(t.closest && t.closest('button, input, select, textarea'))) {
+    e.preventDefault(); newGame(settings.source === 'daily'); return;
+  }
+  if (t.closest && t.closest('input,select,textarea')) return;
+  let k = null;
+  if (/^\d$/.test(e.key)) k = e.key;
+  else if (e.key === ':' || e.key === ';' || e.key === '.') k = ':';
+  else if (e.key === 'a' || e.key === 'A') k = 'AM';
+  else if (e.key === 'p' || e.key === 'P') k = 'PM';
+  else if (e.key === 'Backspace') k = 'back';
+  else if (e.key === 'Enter') { if (t.closest && t.closest('button, a') && !t.closest('#keypad')) return; k = 'enter'; }
+  if (!k) return;
+  e.preventDefault(); press(k);
+});
+$('#keypad').addEventListener('click', e => { const b = e.target.closest('.key'); if (b) press(b.dataset.k); });
+
+$('#btn-new').addEventListener('click', () => {
+  if (state.status === 'play' && state.guesses.length > 0 && !armed) {
+    armed = true; renderStory(); clearTimeout(armTimer);
+    armTimer = setTimeout(() => { armed = false; if (state) renderStory(); }, 3000); return;
+  }
+  clearTimeout(armTimer); newGame(settings.source === 'daily');
+});
+
+/* ---------- dialogs and settings ---------- */
+document.querySelectorAll('dialog').forEach(d => {
+  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+});
+function openDlg(id) { const d = $(id); if (!d.open) d.showModal(); }
+$('#btn-help').onclick = () => openDlg('#dlg-help');
+$('#btn-settings').onclick = () => { syncSettings(); openDlg('#dlg-settings'); };
+$('#btn-stats').onclick = () => { renderStats(); openDlg('#dlg-stats'); };
+$('#dlg-help').addEventListener('close', () => save('turgle.seen', true));
+
+function renderStats() {
+  const winPct = stats.played ? Math.round(stats.wins / stats.played * 100) : 0;
+  const rows = Math.max(settings.guesses, stats.dist.reduce((m, v, i) => v ? i + 1 : m, 0));
+  const peak = Math.max(1, ...stats.dist);
+  let bars = '';
+  for (let i = 0; i < rows; i++) {
+    const v = stats.dist[i], hi = state && state.status === 'won' && state.guesses.length === i + 1;
+    bars += `<div class="dist-row"><span>${i + 1}</span><div class="dist-bar${hi ? ' hi' : ''}" style="--w:${Math.max(8, v / peak * 100)}%">${v}</div></div>`;
+  }
+  let times;
+  if (history.length) {
+    const all = history.map(x => x.ms), best = Math.min(...all), avg = all.reduce((a, b) => a + b, 0) / all.length;
+    const last5 = all.slice(0, 5), avg5 = last5.reduce((a, b) => a + b, 0) / last5.length;
+    const rowsHtml = history.slice(0, 50).map(x => `<li${x.ms === best ? ' class="best"' : ''}><span class="t">${fmtTime(x.ms)}</span><span class="d"><b>${esc(x.ans)}</b> in ${x.g} of ${x.max}<small>${esc(x.title)}${x.daily ? ' · daily' : ''}</small></span><span class="when">${new Date(x.d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></li>`).join('');
+    times = `<div class="eyebrow" style="margin:22px 0 10px">Solve times</div><div class="nums three"><div><b>${fmtTime(best)}</b><span>Best</span></div><div><b>${fmtTime(avg)}</b><span>Average</span></div><div><b>${fmtTime(avg5)}</b><span>Last ${last5.length} average</span></div></div><ol class="times">${rowsHtml}</ol>`;
+  } else times = `<div class="eyebrow" style="margin:22px 0 10px">Solve times</div><p>Solve a story and its time will show up here.</p>`;
+  $('#stats-body').innerHTML = `<div class="nums"><div><b>${stats.played}</b><span>Played</span></div><div><b>${winPct}</b><span>Win %</span></div><div><b>${stats.streak}</b><span>Current streak</span></div><div><b>${stats.best}</b><span>Best streak</span></div></div><div class="eyebrow" style="margin-bottom:10px">Guesses per win</div><div class="dist">${bars}</div>${times}`;
+}
+
+$('#swatches').innerHTML = ACCENTS.map(([n, c]) => `<label title="${n}"><input type="radio" name="accent" data-s="accent" value="${c}" aria-label="${n}"><span style="--c:${c}"></span></label>`).join('');
+
+function syncSettings() {
+  document.querySelectorAll('[data-s]').forEach(el => {
+    const v = settings[el.dataset.s];
+    if (el.type === 'radio') el.checked = String(v) === el.value;
+    else if (el.type === 'checkbox') el.checked = !!v;
+    else el.value = v;
+  });
+  $('#o-length').textContent = settings.length + ' sentences';
+  $('#o-guesses').textContent = settings.guesses + ' tries';
+}
+function applyAppearance() {
+  const r = document.documentElement;
+  if (settings.theme === 'light' || settings.theme === 'dark') r.setAttribute('data-theme', settings.theme);
+  else if (themeTouched) r.removeAttribute('data-theme');
+  r.style.setProperty('--accent', settings.accent);
+  r.dataset.cb = settings.cb ? '1' : '0'; r.dataset.font = settings.font; r.dataset.size = settings.size;
+}
+function setSetting(k, v) {
+  settings[k] = v; save('turgle.settings', settings);
+  if (k === 'theme') themeTouched = true;
+  applyAppearance(); syncSettings();
+  if (STORY_KEYS.includes(k)) {
+    if (state.status === 'play' && state.guesses.length === 0) newGame(false);
+    else toast('That applies to your next story.');
+  } else render();
+}
+document.querySelectorAll('[data-s]').forEach(el => {
+  const k = el.dataset.s, num = el.dataset.t === 'num';
+  if (el.type === 'range') {
+    el.addEventListener('input', () => { $('#o-' + k).textContent = el.value + (k === 'length' ? ' sentences' : ' tries'); });
+    el.addEventListener('change', () => setSetting(k, +el.value));
+  } else if (el.type === 'checkbox') el.addEventListener('change', () => setSetting(k, el.checked));
+  else el.addEventListener('change', () => setSetting(k, num ? +el.value : el.value));
+});
+$('#btn-reset-stats').onclick = () => { stats = { played: 0, wins: 0, streak: 0, best: 0, dist: Array(8).fill(0) }; save('turgle.stats', stats); history = []; save('turgle.history', history); refreshBest(); toast('Statistics cleared.'); };
+$('#btn-reset-settings').onclick = () => { settings = { ...DEFAULTS }; save('turgle.settings', settings); themeTouched = true; applyAppearance(); syncSettings(); toast('Defaults restored. They apply to your next story.'); render(); };
+
+/* ---------- start ---------- */
+function tickLogo() {
+  const d = new Date(), m = d.getMinutes(), h = d.getHours() % 12;
+  $('#hand-h').setAttribute('transform', `rotate(${h * 30 + m / 2} 15 15)`);
+  $('#hand-m').setAttribute('transform', `rotate(${m * 6} 15 15)`);
+}
+(function demo() {
+  const a = { h: '4', mm: '35', mer: 'PM' }, g = { h: '5', mm: '30', mer: 'PM' };
+  const vals = slots(g).map(x => x === null ? '' : x).concat(g.mer);
+  $('#demo').innerHTML = tilesHTML(vals, grade(g, a));
+})();
+if (settings.theme !== 'system') themeTouched = true;
+applyAppearance(); syncSettings(); tickLogo(); setInterval(tickLogo, 30000);
+refreshBest();
+newGame(false);
+if (!load('turgle.seen', false)) openDlg('#dlg-help');
+</script>
+<style id="x-css"></style><style id="x-user"></style>
+<style>
+.x-sec{border-top:1px solid var(--line);padding:8px 0}.x-sec summary{font-weight:600;cursor:pointer}
+.x-sec button,.x-sec select,.x-sec input,.x-sec textarea,#x-move *{margin:3px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);max-width:100%}
+.x-sec button.on{background:var(--accent);color:#fff}.x-sec textarea{width:100%}
+.x-game{display:inline-grid;justify-items:center;margin:6px;color:var(--ink)}.x-game img{width:52px;height:52px;border-radius:12px}
+.story-meta{flex-wrap:wrap}#story-count{text-transform:none}
+#x-peek{font:600 .9rem var(--mono);text-align:center;margin-top:8px}
+#x-move{position:fixed;bottom:0;left:0;right:0;z-index:50;background:var(--bg);text-align:center;padding:6px}
+</style>
+<script>
+/* ===== ADD YOUR OTHER GAMES HERE: {name:'My Game', url:'https://...', icon:'icon.png'} ===== */
+const MY_GAMES = [];
+const X = { mode:'casual', diff:'', pen:5, anim:'flip', speed:1, zoom:90, theme:'', bg:'', css:'', move:{}, story:0, custom:[], trophies:0, recent:[], setups:{}, ...load('turgle.x', {}) };
+X.bg = load('turgle.bg', X.bg);
+const keep = () => { save('turgle.x', { ...X, bg:'' }); save('turgle.bg', X.bg); };
+if (!load('turgle.v2', false)) { settings.step = 1; settings.clock = 'off'; save('turgle.settings', settings); save('turgle.v2', true); }
+
+/* stories */
+[['The Night Market','{n} sold paper lanterns from a folding stall at the edge of a market.','A vendor argued cheerfully over the price of plums.','{n} untangled a string of tassels.','{n} weighed down the price cards with a stone.'],
+['The Observatory','{n} looked after a small hilltop observatory that smelled of old brass.','A star chart had curled at one corner.','{n} wiped a lens with great patience.','{n} locked the instrument case.'],
+['The Greenhouse','{n} tended a greenhouse full of plants nobody could name.','A hose dripped steadily into a tin pail.','{n} repotted a stubborn fern.','{n} hung the gloves on a nail.'],
+['The Lost Parcel','{n} set out to find the owner of a parcel with a smudged address.','The string around the box had begun to fray.','{n} compared the label with an old directory.','{n} tucked the parcel under one arm.'],
+['The Museum Guard','{n} guarded a museum room that held one very large vase.','A visitor’s ticket stub lay under a bench.','{n} straightened a crooked velvet rope.','{n} gave the vase a respectful nod.'],
+['The Space Station','{n} maintained a research station circling high above the planet, keeping ground time.','A loose pencil drifted past the hatch.','{n} checked the seals on a storage locker.','{n} logged the task and floated on.'],
+['The Old Library','{n} shelved books in a library with a famously creaky floor.','A bookmark slipped out of an atlas.','{n} mended a torn page with thin tape.','{n} switched the returns sign around.']
+].forEach(([title, intro, a, b, end]) => SCENES.push({ title, intro, mid:[a, b], end:[end] }));
+const custom = c => ({ title:'The ' + c.place, intro:`{n} worked as a ${c.job} at the ${c.place}.`, mid:[`The ${c.place} had its usual small noises.`, `{n} went over the ${c.job}’s checklist.`, 'Someone had left a scarf behind.'], end:[`{n} took one last look around the ${c.place}.`] });
+X.custom.forEach(c => SCENES.push(custom(c)));
+
+GENERIC.push('A chair creaked as {n} leaned back.', 'Someone had left a window latch undone.', '{n} hummed half a tune and forgot the rest.', 'A small stack of papers waited to be sorted.', 'The floorboards complained about nothing in particular.', '{n} hunted for a key that was already in a pocket.', 'A moth bumped politely against the glass.', 'The kettle sat where it had been left.', '{n} retied a loose shoelace.', 'A coin turned up under the mat.');
+
+/* clock clue: a window, never the number itself */
+const exactClue = clockClue;
+clockClue = (t, mode, rng, name) => {
+  if (mode === 'exact') return exactClue(t, mode, rng, name);
+  const h = (Math.floor(t / 60) + 24 - Math.floor(rng() * 3)) % 12, s = `between ${HOUR_WORDS[h]} and ${HOUR_WORDS[(h + 3) % 12]}`;
+  return { text:`The hour hand was somewhere ${s}.`, why:`The clock showed ${s}.` };
+};
+
+/* seeds: length.step.subtlety.clock.story.random */
+function fromCode(code) {
+  const [len, step, sub, clock, th] = code.split('.'), all = SCENES.slice();
+  if (+th && all[th - 1]) SCENES.splice(0, SCENES.length, all[th - 1]);
+  const hints = HINTS.slice();
+  if (sub === 'subtle') HINTS.splice(0, HINTS.length, ...hints.filter(h => (h.to - h.from + 1440) % 1440 >= 180));
+  const opts = { length:+len, step:+step || 1, subtlety:sub, clock };
+  let s = buildStory(code, opts);
+  if (s.sentences.filter(q => q.hint).length < 2) { HINTS.splice(0, HINTS.length, ...hints); s = buildStory(code, opts); }
+  SCENES.splice(0, SCENES.length, ...all); HINTS.splice(0, HINTS.length, ...hints);
+  const seen = new Set();
+  s.sentences.forEach((q, i) => { if (!q.hint) return; if (seen.has(q.hint.why)) s.sentences[i] = { text:GENERIC[i % GENERIC.length].replace('{n}', s.name), hint:null }; seen.add(q.hint.why); });
+  return s;
+}
+const DIFF = { easy:[10,7,'clear',30,'approx',true], medium:[8,6,'balanced',5,'off',true], hard:[8,5,'balanced',1,'off',false], extreme:[5,4,'subtle',1,'off',false] };
+function setDiff(d) { const [length,guesses,subtlety,step,clock,arrow] = DIFF[d]; Object.assign(settings, { length,guesses,subtlety,step,clock,arrow }); X.diff = d; save('turgle.settings', settings); keep(); }
+
+const on = new Set(); let level = 0;
+const baseNew = newGame;
+newGame = function (force, code) {
+  if (state && state.ranked && state.status === 'play' && state.guesses.length) { X.trophies = Math.max(0, X.trophies - 20); keep(); toast('Ranked game abandoned: -20 trophies'); }
+  if (X.mode === 'ranked') { setDiff('hard'); settings.source = 'random'; code = null; }
+  baseNew(force);
+  if (!state.daily) {
+    if (!code) {
+      let best = 1e9;
+      for (let i = 0; i < 10; i++) {
+        const c = [settings.length, settings.step, settings.subtlety, settings.clock, X.story, Math.random().toString(36).slice(2, 8)].join('.'), s = fromCode(c);
+        const score = s.sentences.filter(q => X.recent.includes(q.text)).length + (X.recent.includes(s.title) ? 5 : 0);
+        if (score < best) { best = score; code = c; }
+      }
+    }
+    const story = fromCode(code);
+    X.recent = [story.title, ...story.sentences.filter(q => q.hint).map(q => q.text), ...X.recent].slice(0, 30); keep();
+    Object.assign(state, { story, answer:parts(story.t), code });
+  }
+  state.ranked = X.mode === 'ranked'; state.practice = X.mode === 'practice';
+  if (on.has(2) && !state.ranked) state.max += 3;
+  render();
+};
+
+const baseSubmit = submit;
+submit = function () {
+  const n = state.guesses.length, g = state;
+  if (on.has(14) && !g.ranked && n >= g.max - 1) g.max++;
+  baseSubmit();
+  if (g.guesses.length > n && g.status !== 'won' && (g.ranked || !on.has(13))) { const ms = X.pen * 1000; g.startAt -= ms; if (g.status === 'lost') g.elapsed += ms; }
+};
+const baseRecord = recordResult;
+recordResult = function (won) {
+  if (state.practice || state.cheat) return toast('Not recorded (practice or admin help).');
+  baseRecord(won);
+  if (state.ranked) { const d = won ? 30 * (on.has(15) ? 2 : 1) : on.has(16) ? 0 : -20; X.trophies = Math.max(0, X.trophies + d); keep(); toast(`${d >= 0 ? '+' : ''}${d} trophies`); }
+};
+
+const baseStory = renderStory;
+renderStory = function () {
+  baseStory();
+  let el = $('#x-peek'); if (!el) { el = document.createElement('div'); el.id = 'x-peek'; $('.story').append(el); }
+  const a = state.answer, help = !state.ranked, out = [];
+  if (help) {
+    if (on.has(0)) out.push(a.mer); if (on.has(1)) out.push('hour ' + a.h); if (on.has(5)) out.push(fmt(state.story.t));
+    if (on.has(6)) out.push('minute tens ' + a.mm[0]); if (on.has(7)) out.push('minute ones ' + a.mm[1]);
+    if (on.has(12)) state.story.sentences.forEach(q => q.hint && out.push(q.hint.why));
+    if (on.has(4)) document.querySelectorAll('#story-text span').forEach((s, i) => state.story.sentences[i].hint && s.classList.add('hint-on'));
+    if ([0,1,2,3,4,5,6,7,10,12,14].some(i => on.has(i))) state.cheat = true;
+  }
+  el.textContent = out.join(' | ');
+  $('#story-count').textContent = [state.ranked ? `Ranked, ${X.trophies} trophies` : state.practice ? 'Practice' : state.daily ? 'Daily story' : 'Random story', state.code ? 'seed ' + state.code : ''].join(' ').trim();
+};
+setInterval(() => { if (on.has(8) && state.status === 'play' && state.startAt && !state.ranked) { state.startAt += 100; state.cheat = true; } }, 100);
+
+const baseBoard = renderBoard;
+renderBoard = function () { if (state.ranked) settings.arrow = false; baseBoard(); };
+
+/* looks */
+const THEMES = { Ocean:['#062a3a','#0c3b50','#eaf8ff','#1d5a75'], Forest:['#10231a','#1a3527','#eefbe9','#35624a'], Sunset:['#3a1830','#532444','#fff0e8','#8c456b'], Paper:['#efe6d2','#fbf5e6','#2b2416','#cdbd98'], Neon:['#08001a','#17063a','#f2eaff','#6a2bd9'] };
+const userArrow = () => settings.arrow;
+function look() {
+  const t = THEMES[X.theme], sp = X.speed;
+  let c = `.shell{zoom:${X.zoom / 100}}`;
+  if (t) c += `html:root:root{--bg:${t[0]};--surface:${t[1]};--tile-empty:${t[1]};--ink:${t[2]};--ink-2:${t[2]};--ink-3:${t[2]};--line:${t[3]};--tile-border:${t[3]}}`;
+  if (X.bg) c += `body{background:url(${X.bg}) center/cover fixed}`;
+  c += X.anim === 'none' ? '.row.reveal *{animation:none!important}' : `.row.reveal .tile[data-s]{animation-name:${X.anim};animation-duration:${.5 * sp}s;animation-delay:calc(var(--i)*${.16 * sp}s)}`;
+  if (on.has(19)) c += '.shell{animation:hue 4s linear infinite}@keyframes hue{to{filter:hue-rotate(360deg)}}';
+  if (on.has(20)) c += '.board{--tile:64px!important}';
+  for (const [sel, [x, y, z = 1, h]] of Object.entries(X.move)) c += `${sel}{position:relative;translate:${x}px ${y}px;scale:${z}${h ? ';display:none!important' : ''}}`;
+  $('#x-css').textContent = c; $('#x-user').textContent = X.css;
+  window.revealMs = X.anim === 'none' ? 0 : Math.round(1250 * sp);
+}
+
+/* menu */
+const dlg = document.createElement('dialog'); document.body.append(dlg);
+const B = (a, v, label, act) => `<button data-a="${a}" data-v="${v}" class="${act ? 'on' : ''}">${label}</button>`;
+const sec = (id, title, body) => `<details class="x-sec" data-id="${id}"><summary>${title}</summary>${body}</details>`;
+const CODES = ['Show AM/PM','Show hour','+3 guesses','Earlier/later arrows','Underline clues','Show answer','Show minute tens','Show minute ones','Freeze timer','Zero timer','Solve now','Skip story','Explain clues','No penalties','Unlimited guesses','Double trophies','No trophy loss','+100 trophies','Reset trophies','Rainbow mode','Giant tiles'];
+const MOVES = ['.brand','.tools','.story','#clockbar','#board','#keypad','#btn-help','#btn-stats','#btn-settings','#btn-x', ...['1','2','3','4','5','6','7','8','9','0',':','AM','PM','back','enter'].map(k => `.key[data-k="${k}"]`)];
+function menu() {
+  const open = [...dlg.querySelectorAll('details[open]')].map(d => d.dataset.id);
+  const rank = ['Bronze','Silver','Gold','Platinum','Diamond','Master'][Math.min(5, Math.floor(X.trophies / 150))];
+  dlg.innerHTML = `<div class="dlg-head"><h2>More</h2><button class="icon-btn" data-a="close" aria-label="Close">✕</button></div><div class="dlg-body">` +
+  sec('mode', 'Mode and difficulty', ['casual','practice','ranked'].map(m => B('mode', m, m, X.mode === m)).join('') + `<p>${rank}: ${X.trophies} trophies. Win +30, loss -20.</p>` + Object.keys(DIFF).map(d => B('diff', d, d, X.diff === d)).join('') + `<p>Miss penalty (seconds) <input type="number" min="0" data-c="pen" value="${X.pen}"></p>`) +
+  sec('seed', 'Replay a seed', `<input id="x-seed" placeholder="paste seed" value="">${B('seed','','Play')}`) +
+  sec('times', 'Last 10 times', '<ol>' + history.slice(0, 10).map(h => `<li>${fmtTime(h.ms)} (${esc(h.ans)})</li>`).join('') + '</ol>') +
+  sec('story', 'Story themes', `<select data-c="story"><option value="0">Any story</option>${SCENES.map((s, i) => `<option value="${i + 1}" ${X.story === i + 1 ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}</select><p>Make your own:</p><input id="x-place" placeholder="place"><input id="x-job" placeholder="job">${B('gen','','Surprise me')}${B('make','','Create')}`) +
+  sec('look', 'Look and reveal', B('theme','','Default',!X.theme) + Object.keys(THEMES).map(t => B('theme', t, t, X.theme === t)).join('') + `<p>UI size <input type="range" min="70" max="110" data-c="zoom" value="${X.zoom}"></p><p>Background <input type="file" accept="image/*" id="x-file">${B('nobg','','Remove')}</p><p>Reveal ${['flip','pop','fade','none'].map(a => B('anim', a, a, X.anim === a)).join('')}</p><p>Reveal duration <input type="range" min="0.4" max="2.5" step="0.1" data-c="speed" value="${X.speed}"></p>`) +
+  sec('setup', 'Saved setups', [1,2,3].map(i => B('save', i, 'Save ' + i) + (X.setups[i] ? B('load', i, 'Load ' + i) : '')).join('')) +
+  sec('layout', 'Move things around', B('move','','Open mover') + B('unmove','','Reset layout')) +
+  sec('css', 'Custom CSS', `<textarea rows="5" data-c="css" placeholder=".story{border-radius:0}">${esc(X.css)}</textarea>${B('css','','Clear')}`) +
+  sec('admin', 'Admin panel', level ? CODES.slice(0, level).map((c, i) => B('code', i, c, on.has(i))).join('') : `<input type="password" id="x-pw" placeholder="password">${B('pw','','Unlock')}`) +
+  sec('fb', 'Feedback', `<textarea id="x-fb" rows="3"></textarea>${B('fb','','Copy feedback')}<p>Copy it, then send it to the creator.</p>`) +
+  sec('games', 'Other games', MY_GAMES.map(g => `<a class="x-game" href="${g.url}" target="_blank" rel="noopener"><img src="${g.icon}" alt="">${esc(g.name)}</a>`).join('') || '<p>More games coming soon.</p>') + '</div>';
+  open.forEach(id => dlg.querySelector(`[data-id="${id}"]`).open = true);
+}
+function mover() {
+  dlg.close();
+  const m = document.createElement('div'); m.id = 'x-move';
+  m.innerHTML = `<select id="x-t">${MOVES.map(s => `<option value='${s}'>${s.replace(/[.#]|btn-|key\[data-k="|"\]/g, '')}</option>`).join('')}</select><select id="x-s"><option>1</option><option selected>5</option><option>20</option></select><br><button data-d="-1,0">◀</button><button data-d="0,-1">▲</button><button data-d="0,1">▼</button><button data-d="1,0">▶</button><button data-z="-0.1">Smaller</button><button data-z="0.1">Bigger</button><button data-h>Hide/show</button><button data-d="done">Done</button>`;
+  m.onclick = e => { const { d, z, h } = e.target.dataset, t = $('#x-t').value, q = [...(X.move[t] || [0, 0, 1, 0])]; q[2] ??= 1;
+    if (z) q[2] = Math.min(2, Math.max(.5, +(q[2] + +z).toFixed(1)));
+    if (h !== undefined) { if (['.tools', '#btn-x'].includes(t)) return toast('The menu has to stay visible.'); q[3] = q[3] ? 0 : 1; }
+    if (z || h !== undefined) { X.move[t] = q; keep(); return look(); }
+    if (!d) return; if (d === 'done') return m.remove(); const [x, y] = d.split(',').map(Number), k = $('#x-t').value, s = +$('#x-s').value, p = X.move[k] || [0, 0]; X.move[k] = [p[0] + x * s, p[1] + y * s, p[2] ?? 1, p[3] || 0]; keep(); look(); };
+  document.body.append(m);
+}
+function code(i) {
+  if (state.ranked && ![15,16,17,18,19,20].includes(i)) return toast('That code is off in ranked.');
+  if (i === 9) { state.startAt = state.startAt && Date.now(); state.cheat = true; }
+  else if (i === 10) { if (state.status !== 'play' || state.busy) return; state.cheat = true; state.startAt = state.startAt || Date.now(); state.entry = { ...state.answer, phase:'m' }; dlg.close(); return submit(); }
+  else if (i === 11) { dlg.close(); return newGame(true); }
+  else if (i === 17) X.trophies += 100;
+  else if (i === 18) X.trophies = 0;
+  else {
+    const was = on.delete(i); if (!was) on.add(i);
+    if (i === 2) state.max += was ? -3 : 3;
+    if (i === 3) settings.arrow = !was;
+  }
+  keep(); look(); render();
+}
+dlg.onclick = e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const { a, v } = b.dataset;
+  if (a === 'close') return dlg.close();
+  if (a === 'move') return mover();
+  if (a === 'code') { code(+v); return menu(); }
+  if (a === 'mode') { if (v === 'ranked' && X.mode !== 'ranked') X.before = { ...settings }; if (v !== 'ranked' && X.before) { Object.assign(settings, X.before); delete X.before; save('turgle.settings', settings); } X.mode = v; keep(); newGame(true); }
+  if (a === 'diff') { if (X.mode === 'ranked') return toast('Ranked is always hard.'); setDiff(v); newGame(true); }
+  if (a === 'seed') { const c = $('#x-seed').value.trim(); if (X.mode === 'ranked' || !/^\d+\.\d+\.\w+\.\w+\.\d+\.\w+$/.test(c)) return toast('Not a usable seed here.'); newGame(true, c); if (state.daily) return toast('Switch story source to random first.'); state.practice = true; renderStory(); return dlg.close(); }
+  if (a === 'gen') { const r = l => l[Math.floor(Math.random() * l.length)]; $('#x-place').value = r(['Harbor Office','Puppet Theater','Candy Factory','Train Depot','Castle Kitchen']); $('#x-job').value = r(['clerk','painter','apprentice','night watcher','inventor']); return; }
+  if (a === 'make') { const c = { place:$('#x-place').value.trim(), job:$('#x-job').value.trim() }; if (!c.place || !c.job) return toast('Fill in a place and a job.'); X.custom.push(c); SCENES.push(custom(c)); X.story = SCENES.length; keep(); newGame(true); }
+  if (a === 'theme') X.theme = v;
+  if (a === 'anim') X.anim = v;
+  if (a === 'nobg') X.bg = '';
+  if (a === 'unmove') X.move = {};
+  if (a === 'css') X.css = '';
+  if (a === 'save') X.setups[v] = JSON.parse(JSON.stringify({ settings, x:{ theme:X.theme, zoom:X.zoom, anim:X.anim, speed:X.speed, css:X.css, move:X.move, pen:X.pen, story:X.story } }));
+  if (a === 'load') { const s = JSON.parse(JSON.stringify(X.setups[v])); Object.assign(settings, s.settings); Object.assign(X, s.x); save('turgle.settings', settings); applyAppearance(); newGame(true); }
+  if (a === 'pw') { const p = $('#x-pw').value.trim(); level = p === 'XTPPF' ? CODES.length : ['NM','WAD','WIR'].includes(p) ? 5 : 0; if (!level) return toast('Wrong password.'); }
+  if (a === 'fb') { const t = $('#x-fb').value; navigator.clipboard?.writeText(t).then(() => toast('Copied.'), () => toast('Select the text and copy it.')); return; }
+  keep(); look(); menu();
+};
+dlg.onchange = e => {
+  const k = e.target.dataset.c;
+  if (k) { X[k] = k === 'css' ? e.target.value : +e.target.value; keep(); look(); if (k === 'story') newGame(true); }
+  if (e.target.id === 'x-file' && e.target.files[0]) {
+    const img = new Image();
+    img.onload = () => { const s = Math.min(1, 1400 / img.width), c = document.createElement('canvas'); c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); X.bg = c.toDataURL('image/jpeg', .75); keep(); look(); };
+    img.src = URL.createObjectURL(e.target.files[0]);
+  }
+};
+const xb = document.createElement('button'); xb.className = 'icon-btn'; xb.id = 'btn-x'; xb.textContent = '☰'; xb.setAttribute('aria-label', 'More'); $('.tools').append(xb);
+xb.onclick = () => { menu(); dlg.showModal(); };
+look(); state = null; newGame(false);
+</script>
+</body>
+</html>
